@@ -1055,6 +1055,12 @@ tr.sp-changed td{background:color-mix(in srgb,var(--st-warn) 10%,transparent)}
 .ob-done-tag{font-size:12.5px;font-weight:700;color:var(--st-good)}
 .drill.ob-confirm{width:min(460px,100%)}
 .ob-text{font-size:14.5px;color:var(--text-1);margin:6px 4px 16px;line-height:1.5}
+.ob-types{display:grid;gap:8px;margin:0 4px 16px}
+.ob-type{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border,rgba(127,127,127,.25));border-radius:10px;cursor:pointer}
+.ob-type:has(input:checked){border-color:rgba(12,163,90,.55);background:rgba(12,163,90,.08)}
+.ob-type input{margin-top:3px;accent-color:#0ca35a}
+.ob-type b{display:block;font-size:14px;color:var(--text-1)}
+.ob-type small{display:block;font-size:12.5px;color:var(--text-3);margin-top:2px}
 .ob-actions{display:flex;gap:8px;margin:0 4px 6px}
 .ob-actions .ob-done-btn{font-size:14px;padding:9px 16px}
 .ob-party{z-index:100000}

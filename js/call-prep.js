@@ -145,6 +145,12 @@ async function openCallPrep(row) {
    Sets the firm's Onboarding Status to Complete in ChurnZero, then Johnny and Merlin dance. */
 DRY_RUN_OK[CALL_PREP_URL] = ['complete', 'closeThirdParty', 'reviewSignal'];   // local test: the backend checks everything but writes nothing
 
+// ChurnZero Onboarding Status values (call-prep complete_ accepts only these).
+const OB_DONE_TYPES = [
+  { status: 'Complete', label: 'Complete', hint: 'They finished onboarding.' },
+  { status: 'Complete - Never Engaged', label: 'Complete – never engaged', hint: 'They never really took part in onboarding.' },
+];
+
 function obDoneClose() {
   document.getElementById('obdone')?.remove();
   document.removeEventListener('keydown', obDoneKey);
@@ -160,8 +166,9 @@ function confirmOnboardingComplete(row, btn) {
   wrap.innerHTML = `<div class="drill ob-confirm" role="dialog" aria-modal="true" aria-label="Onboarding complete">
       <div class="drill-head"><div><h3>Mark onboarding complete?</h3><div class="drill-note">${esc(row.Name)} · ${esc(row.Stage || '')}</div></div>
         <button type="button" class="drill-close" aria-label="Close">×</button></div>
-      <div class="drill-body"><p class="ob-text">This sets <b>${esc(row.Name)}</b>’s Onboarding Status to <b>Complete</b> in ChurnZero.</p>
-        <div class="ob-actions"><button type="button" class="ob-done-btn ob-go">🎉 Yes, it’s complete</button><button type="button" class="mgr-btn" data-ob-cancel>Cancel</button></div>
+      <div class="drill-body"><p class="ob-text">How did <b>${esc(row.Name)}</b>’s onboarding end? This sets their Onboarding Status in ChurnZero.</p>
+        <div class="ob-types" role="radiogroup" aria-label="Type of complete">${OB_DONE_TYPES.map((t, i) => `<label class="ob-type"><input type="radio" name="obType" value="${esc(t.status)}"${i ? '' : ' checked'}><span><b>${esc(t.label)}</b><small>${esc(t.hint)}</small></span></label>`).join('')}</div>
+        <div class="ob-actions"><button type="button" class="ob-done-btn ob-go">Mark complete</button><button type="button" class="mgr-btn" data-ob-cancel>Cancel</button></div>
         <div class="fa-msg" aria-live="polite"></div></div></div>`;
   document.body.appendChild(wrap);
   document.addEventListener('keydown', obDoneKey);
@@ -171,26 +178,29 @@ function confirmOnboardingComplete(row, btn) {
     const go = e.target.closest('.ob-go');
     if (!go) return;
     const msg = wrap.querySelector('.fa-msg');
-    wrap.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    const status = wrap.querySelector('input[name="obType"]:checked')?.value || 'Complete';
+    const never = status !== 'Complete';
+    wrap.querySelectorAll('button, input').forEach((b) => { b.disabled = true; });
     msg.className = 'fa-msg';
     msg.textContent = 'Updating ChurnZero…';
     try {
       const res = await fetch(CALL_PREP_URL, {
         method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ token: AUTH.token, action: 'complete', firmId: row.FirmId }),
+        body: JSON.stringify({ token: AUTH.token, action: 'complete', firmId: row.FirmId, status }),
       });
       const d = await res.json();
       if (!d.ok) throw new Error(d.error || 'Request failed');
       obDoneClose();
       IMPL.open = IMPL.open.filter((r) => String(r.FirmId) !== String(row.FirmId));
       const tr = btn && btn.closest('tr');
-      if (tr) { tr.classList.add('row-muted'); btn.replaceWith(Object.assign(document.createElement('span'), { className: 'ob-done-tag', textContent: d.dryRun ? 'Complete (dry run)' : '✓ Complete' })); }
-      obDanceParty(row.Name, d);
+      const tag = never ? '✓ Never engaged' : '✓ Complete';
+      if (tr) { tr.classList.add('row-muted'); btn.replaceWith(Object.assign(document.createElement('span'), { className: 'ob-done-tag', textContent: d.dryRun ? tag + ' (dry run)' : tag })); }
+      if (!never) obDanceParty(row.Name, d);   // no dance for a firm that never engaged
     } catch (err) {
       if (isSessionError(err)) showSessionBanner(true);
       msg.className = 'fa-msg err';
       msg.textContent = err.message;
-      wrap.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      wrap.querySelectorAll('button, input').forEach((b) => { b.disabled = false; });
     }
   });
 }

@@ -407,6 +407,9 @@ var CZ_WRITE = 'https://lawmatics.us1app.churnzero.net/i';
 var OPEN_STATUSES = ['Pre-Kickoff', 'Open'];
 
 // The firm's IM / account manager (or a manager) marks the onboarding Complete.
+// The two ways an onboarding can end from the dashboard (ChurnZero Onboarding Status values).
+var DONE_STATUSES = ['Complete', 'Complete - Never Engaged'];
+
 function complete_(b, who) {
   var firmId = String(b.firmId || '').replace(/[^\d]/g, '');
   if (!firmId) throw new Error('missing Firm ID');
@@ -422,21 +425,23 @@ function complete_(b, who) {
   if (OPEN_STATUSES.indexOf(cf.OnboardingStatus) < 0) {
     throw new Error(acct.Name + ' isn’t an open onboarding in ChurnZero (status: ' + (cf.OnboardingStatus || 'blank') + ').');
   }
-  if (b.dryRun) return { ok: true, dryRun: true, firm: acct.Name };
+  var status = String(b.status || 'Complete');
+  if (DONE_STATUSES.indexOf(status) < 0) throw new Error('Unknown onboarding status: ' + status);
+  if (b.dryRun) return { ok: true, dryRun: true, firm: acct.Name, status: status };
   var appKey = PropertiesService.getScriptProperties().getProperty('CZ_APP_KEY');
   if (!appKey) throw new Error('The ChurnZero write key (CZ_APP_KEY) isn’t set up yet.');
   var res = UrlFetchApp.fetch(CZ_WRITE, { method: 'post', muteHttpExceptions: true, payload: {
-    appKey: appKey, accountExternalId: acct.ExternalId, action: 'setAttribute', entity: 'account', name: 'OnboardingStatus', value: 'Complete' } });
+    appKey: appKey, accountExternalId: acct.ExternalId, action: 'setAttribute', entity: 'account', name: 'OnboardingStatus', value: status } });
   if (res.getResponseCode() >= 300) { console.error('ChurnZero write ' + res.getResponseCode()); throw new Error('ChurnZero rejected the change (HTTP ' + res.getResponseCode() + ').'); }
   // ChurnZero applies writes asynchronously; check back a few times.
   var confirmed = false;
   for (var i = 0; i < 4 && !confirmed; i++) {
     Utilities.sleep(2500);
     var after = czGet_('/Account', { $filter: 'Id eq ' + acct.Id, $select: 'Id,Cf/OnboardingStatus' })[0];
-    confirmed = !!after && (after.Cf || {}).OnboardingStatus === 'Complete';
+    confirmed = !!after && (after.Cf || {}).OnboardingStatus === status;
   }
-  console.log('Onboarding complete: ' + acct.Name + ' (' + firmId + ') by ' + who.email + (confirmed ? '' : ' — not confirmed yet'));
-  return { ok: true, firm: acct.Name, confirmed: confirmed };
+  console.log('Onboarding ' + status + ': ' + acct.Name + ' (' + firmId + ') by ' + who.email + (confirmed ? '' : ' — not confirmed yet'));
+  return { ok: true, firm: acct.Name, status: status, confirmed: confirmed };
 }
 
 /* ---------- Claude ---------- */
