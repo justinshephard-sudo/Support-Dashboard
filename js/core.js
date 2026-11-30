@@ -310,12 +310,61 @@ function rangeForTitle(title) {
 }
 
 async function fetchSheetByTitle(title) {
-  const data = await sheetsApi('/values/' + rangeForTitle(title));
-  return (data.values || []).filter((r) => r.some((cell) => String(cell).trim() !== ''));
+  return fetchTitleFrom(SHEET_ID, title);
 }
 
-
 async function fetchTitleFrom(sheetId, title) {
-  const data = await sheetsApi('/values/' + rangeForTitle(title), sheetId);
-  return (data.values || []).filter((r) => r.some((cell) => String(cell).trim() !== ''));
+  let values;
+  try {
+    values = (await sheetsApi('/values/' + rangeForTitle(title), sheetId)).values || [];
+  } catch (e) {
+    // Google sometimes stops serving a file's cell values (HTTP 5xx) while its raw cell contents still
+    // load (seen on CS Report Master, 2026-11-30). Fall back to the raw contents, formatted here.
+    if (!/HTTP 5\d\d/.test(e.message)) throw e;
+    console.warn(`Sheets values read failed for "${title}" (${e.message}); using the raw-contents fallback.`);
+    values = await fetchRawFormatted(sheetId, title);
+  }
+  return values.filter((r) => r.some((cell) => String(cell).trim() !== ''));
+}
+
+/* ---- Raw-contents fallback: rebuild what the values API returns (formatted text, trailing blanks trimmed) ---- */
+async function fetchRawFormatted(sheetId, title) {
+  const fields = 'sheets.data.rowData.values(userEnteredValue,userEnteredFormat.numberFormat)';
+  const data = await sheetsApi('?includeGridData=true&ranges=' + rangeForTitle(title) + '&fields=' + encodeURIComponent(fields), sheetId);
+  const rows = (((data.sheets || [])[0] || {}).data || [])[0]?.rowData || [];
+  const out = rows.map((row) => {
+    const cells = (row.values || []).map((c) => formatRawCell(c.userEnteredValue, (c.userEnteredFormat || {}).numberFormat));
+    while (cells.length && cells[cells.length - 1] === '') cells.pop();
+    return cells;
+  });
+  while (out.length && !out[out.length - 1].length) out.pop();
+  return out;
+}
+
+const RAW_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function formatRawCell(v, nf) {
+  if (!v) return '';
+  if ('stringValue' in v) return v.stringValue;
+  if ('boolValue' in v) return v.boolValue ? 'TRUE' : 'FALSE';
+  if ('errorValue' in v) return '#ERROR!';
+  if ('formulaValue' in v) return '';   // can't calculate here; the sheets the dashboard reads hold values, not formulas
+  const n = v.numberValue;
+  if (typeof n !== 'number') return '';
+  const type = nf && nf.type, pat = (nf && nf.pattern) || '';
+  const decimals = (p) => { const m = p.match(/\.(0+)/); return m ? m[1].length : 0; };
+  if (type === 'PERCENT') return (n * 100).toFixed(decimals(pat)) + '%';
+  if (type === 'TIME') {
+    const secs = Math.round((/\[h\]/.test(pat) ? n : n - Math.floor(n)) * 86400);
+    const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = secs % 60;
+    return `${h}:${String(m).padStart(2, '0')}${/:ss/.test(pat) ? ':' + String(s).padStart(2, '0') : ''}`;
+  }
+  if (type === 'DATE' || type === 'DATE_TIME') {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(n * 86400000));
+    if (/mmmm/.test(pat)) return `${RAW_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+    return `${d.getUTCMonth() + 1}/${d.getUTCDate()}/${d.getUTCFullYear()}`;
+  }
+  const grouped = (x, dp) => x.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  if (type === 'CURRENCY') return (n < 0 ? '-$' : '$') + grouped(Math.abs(n), decimals(pat));
+  if (type === 'NUMBER' && pat) return /,/.test(pat) ? grouped(n, decimals(pat)) : n.toFixed(decimals(pat));
+  return String(Math.round(n * 1e10) / 1e10);   // "General": plain number
 }
