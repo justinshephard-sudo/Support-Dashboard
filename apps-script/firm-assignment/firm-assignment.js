@@ -46,8 +46,9 @@ var PREMIUM = 'Premium Onboarding';
 var WEIGHTS = { open: 40, since: 30, book: 15, value: 15 };
 // High-MRR tier: these AMs only get firms at or above the threshold, and those
 // firms go only to them. Both are editable on the page (stored in TIER).
-// Partner firms always go to Kennedy: the closed-won opp's Lead Source starts with "Partner", or the
-// ChurnZero account's Partner Type is Affiliate.
+// Partner firms always go to Kennedy, as IM and (whatever the MRR) as CSM: the closed-won opp's Lead
+// Source starts with "Partner", the ChurnZero account's Partner Type is Affiliate, or it's an agency
+// firm or an agency's client firm (Cf.AgencyFirm / Cf.AgencyClientFirm; e.g. Matter Flow Advisors).
 var PARTNER_REP_ID = 11; // Kennedy Wickham's ChurnZero user (not the duplicate #120)
 var TIER_DEFAULT = { reps: {}, min: 1000 };
 
@@ -293,8 +294,7 @@ function buildLoad_() {
   var rotation = roster(IM_ROSTER, imStat, 'IM');
   var csms = roster(CSM_ROSTER, csmStat, 'CSM');
 
-  // Agency and agency-client firms aren't assigned through this rotation.
-  var queue = queueRaw.filter(function (a) { var cf = a.Cf || {}; return !cf.AgencyFirm && !cf.AgencyClientFirm; }).map(function (a) {
+  var queue = queueRaw.map(function (a) {
     var cf = a.Cf || {};
     var ae = users[cf.OwnerId];
     return {
@@ -303,15 +303,16 @@ function buildLoad_() {
       licenses: a.LicenseCount || '', ae: ae ? ae.name : '',
       practice: [].concat(cf.PracticeArea || []).join(', '),
       type: cf.ImplementationType || '',
-      flags: [cf.Consultant && 'Consultant',
+      flags: [cf.Consultant && 'Consultant', cf.AgencyFirm === true && 'Agency', cf.AgencyClientFirm === true && 'Agency client',
         cf.PartnerType && String(cf.PartnerType)].filter(Boolean),
       notes: {
         sales: cf.SalesOnboardingNotes || '', intake: cf.IntakeProcess || '', challenges: cf.KeyChallenges || '',
         aiDemo: cf.AiDemoNotes || '',
       },
       links: { deck: cf.OnboardingDeckLink || '', docs: cf.OnboardingDocumentsFolder || '' },
-      affiliate: /affiliate/i.test(String(cf.PartnerType || '')),
-      leadSource: '', leadSourceDetail: '', partner: /affiliate/i.test(String(cf.PartnerType || '')), contacts: [], onboardingContacts: [],
+      affiliate: /affiliate/i.test(String(cf.PartnerType || '')), agency: cf.AgencyFirm === true || cf.AgencyClientFirm === true,
+      leadSource: '', leadSourceDetail: '', partner: /affiliate/i.test(String(cf.PartnerType || '')) || cf.AgencyFirm === true || cf.AgencyClientFirm === true,
+      contacts: [], onboardingContacts: [],
     };
   }).sort(function (a, b) { return (a.start || '9999') < (b.start || '9999') ? -1 : 1; });   // no start date yet = newest
 
@@ -404,7 +405,7 @@ function suggestCsm_(queue, csms, bands, partnerRep) {
   var today = new Date();
   var days = function (d) { return d ? Math.max(0, Math.round((today - new Date(d + 'T12:00:00')) / 864e5)) : 365; };
   queue.forEach(function (f) {
-    f.needsCsm = f.mrr > CSM_MIN;
+    f.needsCsm = f.mrr > CSM_MIN || f.agency;   // agency and agency client firms get Kennedy as CSM at any MRR
     f.csmRanking = [];
     if (!f.needsCsm) return;
     f.band = f.mrr >= bands.top ? 0 : f.mrr >= bands.mid ? 1 : 2;
@@ -510,7 +511,7 @@ function applyLeadSource_(queue, opps) {
     if (!o) return;
     f.leadSource = o.LeadSource || '';
     f.leadSourceDetail = o.LeadSourceDetail || '';
-    f.partner = f.affiliate || /^partner/i.test(f.leadSource);
+    f.partner = f.affiliate || f.agency || /^partner/i.test(f.leadSource);
   });
 }
 
@@ -555,9 +556,9 @@ function assign_(b, by) {
   if (!acct) throw new Error('account not found in ChurnZero');
   // Only firms that would show in the queue can be assigned from here.
   var qcf = acct.Cf || {};
-  if (!acct.IsActive || qcf.OnboardingStatus !== 'Pre-Kickoff' || qcf.AgencyFirm || qcf.AgencyClientFirm ||
+  if (!acct.IsActive || qcf.OnboardingStatus !== 'Pre-Kickoff' ||
       (acct.StartDate && String(acct.StartDate) < sinceIso_(QUEUE_DAYS))) {
-    throw new Error(acct.Name + ' isn’t in the new-firm queue (it must be active, Pre-Kickoff, non-agency, and new). Reload to refresh.');
+    throw new Error(acct.Name + ' isn’t in the new-firm queue (it must be active, Pre-Kickoff and new). Reload to refresh.');
   }
   if (acct.UserAccountId && acct.UserAccountId !== Number(b.userId)) {
     throw new Error(acct.Name + ' was already assigned in ChurnZero. Reload to refresh the queue.');
@@ -568,8 +569,8 @@ function assign_(b, by) {
   }
   var users = users_(), im = users[b.userId], csm = b.csmId ? users[b.csmId] : null;
   if (!im || !im.active) throw new Error('unknown or inactive ChurnZero user for the IM');
-  var mrr = Number(acct.TotalContractAmount) || 0, needsCsm = mrr > CSM_MIN;
-  if (needsCsm && (!csm || !csm.active)) throw new Error(acct.Name + ' is over $' + CSM_MIN + '/mo, so it needs a CSM too.');
+  var mrr = Number(acct.TotalContractAmount) || 0, agency = qcf.AgencyFirm === true || qcf.AgencyClientFirm === true, needsCsm = mrr > CSM_MIN || agency;
+  if (needsCsm && (!csm || !csm.active)) throw new Error(acct.Name + (agency ? ' is an agency or agency client firm' : ' is over $' + CSM_MIN + '/mo') + ', so it needs a CSM too.');
   if (!needsCsm) csm = null;
   var owner = im;   // the IM owns the firm through onboarding; the handoff moves it on
   if (acct.UserAccountId && acct.UserAccountId !== owner.id) {

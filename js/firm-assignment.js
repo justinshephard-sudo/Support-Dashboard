@@ -123,7 +123,7 @@ function faPicker(f, kind) {
     <div class="fa-sugg"><span class="fa-sugg-name">${esc(top.name)}</span>${top.partnerRule
       ? '<span class="fa-score fa-partner-rule">Partner rule</span>'
       : `<span class="fa-score" tabindex="0" aria-describedby="fa-tip-${kind}-${f.czId}">${top.score}<span class="fa-tip" role="tooltip" id="fa-tip-${kind}-${f.czId}">${tip(top, f)}</span></span>`}</div>
-    <div class="fa-why">${top.partnerRule ? `${f.affiliate ? 'Affiliate partner firm' : `Partner-sourced firm${f.leadSourceDetail ? ' (' + esc(f.leadSourceDetail) + ')' : ''}`}: partner firms always go to ${esc(top.name.split(' ')[0])}. ` : ''}${esc(why(top))}</div>
+    <div class="fa-why">${top.partnerRule ? `${f.agency ? (f.flags.includes('Agency') ? 'Agency firm' : 'Agency client firm') : f.affiliate ? 'Affiliate partner firm' : `Partner-sourced firm${f.leadSourceDetail ? ' (' + esc(f.leadSourceDetail) + ')' : ''}`}: partner firms always go to ${esc(top.name.split(' ')[0])}. ` : ''}${esc(why(top))}</div>
     <label class="fa-change">${kind === 'csm' ? 'CSM' : 'IM'}
       <select class="fa-select" data-kind="${kind}" data-cz="${f.czId}">
         ${list.map((r, i) => `<option value="${r.userId}"${i === 0 ? ' selected' : ''}>${esc(r.name)} — ${label(r)}${i === 0 ? ' (suggested)' : ''}</option>`).join('')}

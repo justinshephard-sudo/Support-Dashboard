@@ -53,6 +53,8 @@ function mockSeed() {
       firm(6, 'Test – Oakline Bankruptcy', 349, 5, { practice: 'Bankruptcy' }),
       firm(7, 'Test – Summit Employment Law', 289, 6, { practice: 'Employment', contacts: [c('Priya', 'Shah', false, 'Partner')] }),
       firm(8, 'Test – Northgate Elder Law', 199, 9, { practice: 'Elder Law', start: '' }),
+      // Agency firm under $400: Kennedy as IM and CSM anyway.
+      firm(9, 'Test – Riverbend Legal Advisors', 259, 4, { practice: 'Family Law', flags: ['Agency'], agency: true, partner: true }),
     ],
     recent: [], open: [],
     completed: [
@@ -138,7 +140,7 @@ function mockSuggestCsm(queue) {
   const all = MOCK.csms.filter((r) => r.included).map((r) => ({ r, firms: r.firms, lastStart: r.lastStart, idx: MOCK_ROSTER.indexOf(r.name) }));
   const partner = Object.assign({}, MOCK.partner), bands = MOCK.bands;
   queue.forEach((f) => {
-    f.needsCsm = f.mrr > MOCK_CSM_MIN;
+    f.needsCsm = f.mrr > MOCK_CSM_MIN || !!f.agency;   // agency and agency client firms: Kennedy at any MRR
     f.csmRanking = [];
     if (!f.needsCsm || !all.length) return;
     f.band = f.mrr >= bands.top ? 0 : f.mrr >= bands.mid ? 1 : 2;
@@ -186,8 +188,8 @@ function mockAssign(b) {
   if (!f.contacts.some((c) => c.onboarding)) throw new Error(`${f.name} has no contact with “Include in Onboarding” turned on. Turn it on for at least one contact in ChurnZero, then refresh. (Test firm: this one is meant to be blocked.)`);
   const im = mockUser(b.userId), csm = b.csmId ? mockUser(b.csmId) : null;
   if (!im) throw new Error('unknown ChurnZero user for the IM');
-  const needsCsm = f.mrr > MOCK_CSM_MIN;
-  if (needsCsm && !csm) throw new Error(`${f.name} is over $${MOCK_CSM_MIN}/mo, so it needs a CSM too.`);
+  const needsCsm = f.mrr > MOCK_CSM_MIN || !!f.agency;
+  if (needsCsm && !csm) throw new Error(`${f.name} ${f.agency ? 'is an agency or agency client firm' : `is over $${MOCK_CSM_MIN}/mo`}, so it needs a CSM too.`);
   const useCsm = needsCsm ? csm : null;
   MOCK.queue = MOCK.queue.filter((x) => x !== f);
   // The rep's load goes up, as it would in ChurnZero.
