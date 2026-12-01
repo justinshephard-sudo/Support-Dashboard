@@ -1540,3 +1540,12 @@ a.ra-ref:hover{color:var(--lm-blue)}
 .mo-send:focus-visible{outline:2px solid var(--lm-blue);outline-offset:2px}
 button.am-drill{font:inherit;background:none;border:0;padding:1px 4px;margin:-1px -4px;border-radius:6px;cursor:pointer;text-decoration:underline dotted var(--text-3);text-underline-offset:3px}
 button.am-drill:hover{background:var(--surface-2);color:var(--lm-blue)}
+/* AM scorecards ▸ all reps: bigger cards with their own period picker */
+.am-grid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.am-card{padding:18px 18px 16px;gap:8px;min-height:190px}
+.am-card .sc-rep-head{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%}
+.am-card:focus-visible{outline:2px solid var(--lm-blue);outline-offset:2px}
+.am-period{font:600 12px var(--font);color:var(--text-1);background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:4px 8px;max-width:150px;cursor:pointer}
+.am-card-parts{display:flex;gap:10px;flex-wrap:wrap;margin-top:2px}
+.am-card-parts>span{display:flex;flex-direction:column;align-items:center;gap:3px}
+.am-card-parts small{font-size:11px;color:var(--text-3)}
