@@ -156,7 +156,8 @@ function renderAmCard(am) {
       ${AM_METRICS.map((x) => `<td>${m.source === 'history' ? `<span class="am-v" title="Saved history: no firm detail">${amFmt(x, m.values[x.key])}</span>`
         : `<button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="${x.key}" title="See the firms behind this number">${amFmt(x, m.values[x.key])}</button>`}${amChip(m.scores[x.key])}</td>`).join('')}
       <td><b class="am-total">${m.total == null ? '–' : m.total.toFixed(2)}</b>${lvl ? `<span class="am-lvl l${lvl[0]}">${lvl[0]}</span>` : ''}</td>
-      <td>${m.upsell == null ? '–' : fmtMoney(m.upsell)}</td></tr>`;
+      <td>${m.upsell == null ? '–' : m.source === 'history' ? fmtMoney(m.upsell)
+        : `<button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="upsell" title="See the upgrades behind this number">${fmtMoney(m.upsell)}</button>`}</td></tr>`;
   }).join('');
   const year = String(new Date().getFullYear());
   const lv = amAnnualLevel(am, year);
@@ -181,6 +182,7 @@ function renderAmCard(am) {
 
 /* ---- drill-in: the firms behind a calculated number (Exclude for managers in Manager mode) ---- */
 function amDrill(am, ym, key) {
+  if (key === 'upsell') { csmWithEvents(() => amUpsellDrill(am, ym)); return; }
   const m = AM_METRICS.find((x) => x.key === key);
   const calc = amCalc(am, ym);
   const head = `${am} — ${m.label}, ${amYmLabel(ym)}`;
@@ -218,6 +220,21 @@ function amDrill(am, ym, key) {
   }
   MRR.drill = null;
   mrrModal(head, sub, body + (overridesUnlocked ? '' : '<p class="mrr-note">Managers in Manager mode can exclude a firm from here.</p>'));
+}
+
+// Upsell MRR = the AM's upgrades and reactivations that month (same events as the CSM tab's account growth).
+function amUpsellDrill(am, ym) {
+  const rows = csmMonthRows(ym, am).rows.filter((e) => e.cat === 'u' || e.cat === 'r')
+    .sort((a, b) => (!!a._excl - !!b._excl) || (b.amt - a.amt));
+  const counted = rows.filter((e) => !e._excl);
+  const total = counted.reduce((t, e) => t + e.amt, 0);
+  const day = (d) => { const t = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? d + 'T12:00:00' : d); return Number.isNaN(t.getTime()) ? esc(d || '—') : t.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+  MRR.drill = null;
+  mrrModal(`${am} — Upsell MRR, ${amYmLabel(ym)}`, `${counted.length} upgrade${counted.length === 1 ? '' : 's'} and reactivation${counted.length === 1 ? '' : 's'} · ${fmtMoney(total)} added`,
+    rows.length ? `<div class="table-wrap"><table class="drill-table mrr-table"><thead><tr><th>Firm</th><th>Date</th><th>Type</th><th>MRR added</th>${overridesUnlocked ? '<th></th>' : ''}</tr></thead><tbody>
+      ${rows.map((e) => `<tr${exclRow(e._excl)}><td>${esc(e.company || '—')}${e._excl ? exclTag() : ''}</td><td>${day(e.date)}</td><td>${e.cat === 'r' ? 'Reactivated' : e.ai ? 'Upgrade (AI)' : 'Upgrade'}</td>
+        <td><b class="pos">+${fmtMoney(e.amt)}</b></td>${overridesUnlocked ? `<td>${e._excl ? '' : exclButton(e.firm, e.company, 'CSM')}</td>` : ''}</tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty-note">No upgrades or reactivations for ${esc(am)} in ${esc(amYmLabel(ym))}.</div>`);
 }
 
 // After a firm is excluded from a scorecard drill: the CSM numbers rebuild, then the card redraws.
