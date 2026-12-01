@@ -59,20 +59,33 @@ function amFromHistory(r) {
   return { ym: r[0], am: r[1], values: v, scores: s, total: r[18], upsell: r[19], source: 'history' };
 }
 
+// Implementation events for one AM and month; excluded firms (synced, or excluded on the page just now) are flagged.
+const amEvExcluded = (e) => String(e.Excluded) === '1' || !!e._excl || (typeof isExcludedFrom === 'function' && isExcludedFrom(e.FirmId, 'IM'));
+function amEvents(am, ym) {
+  return (IMPL.events || []).filter((e) => amYm(e.Month || e.Date) === ym && (e.AccountManager || '').trim() === am);
+}
+// The firms in one AM's W-month cohort for a month, and each firm's MRR at month W.
+// Excluded firms come from the CSM data's excluded copy (x), so the drill can list them struck through.
+function amBook(am, ym, w, excluded) {
+  const h = (CSM.data && CSM.data.history) || {};
+  const src = excluded ? (((CSM.data && CSM.data.x) || {}).history || {}).firms || [] : h.firms || [];
+  const cohort = amAddYm(ym, -w);
+  const tooOld = h.first && cohort <= h.first;
+  const book = tooOld ? [] : src.filter((f) => f[1] === am && f[2] === cohort);
+  const val = (f) => { const m = f[7] || []; return m[w] != null ? m[w] : (ym === h.now ? f[5] : ym === h.checkpoint ? f[4] : 0); };
+  return { book, val, cohort };
+}
+
 // One AM's numbers for one month, from the dashboard's own data.
 function amCalc(am, ym) {
   const v = {}, s = {};
-  const ev = (IMPL.events || []).filter((e) => amYm(e.Month || e.Date) === ym && (e.AccountManager || '').trim() === am && String(e.Excluded) !== '1');
+  const ev = amEvents(am, ym).filter((e) => !amEvExcluded(e));
   const csat = ev.filter((e) => e.Type === 'csat' && toNumber(e.Score)).map((e) => toNumber(e.Score));
   v.csat = csat.length ? csat.reduce((a, b) => a + b, 0) / csat.length / 5 : null;
   const days = ev.filter((e) => e.Type === 'closed' && toNumber(e.Days) > 0).map((e) => toNumber(e.Days));
   v.onb = days.length ? days.reduce((a, b) => a + b, 0) / days.length : null;
-  const h = (CSM.data && CSM.data.history) || {};
   [3, 6, 13].forEach((w) => {
-    const cohort = amAddYm(ym, -w);
-    const tooOld = h.first && cohort <= h.first;
-    const book = tooOld ? [] : (h.firms || []).filter((f) => f[1] === am && f[2] === cohort);
-    const val = (f) => { const m = f[7] || []; return m[w] != null ? m[w] : (ym === h.now ? f[5] : ym === h.checkpoint ? f[4] : 0); };
+    const { book, val } = amBook(am, ym, w);
     const start = book.reduce((t, f) => t + f[3], 0);
     v['nrr' + w] = start ? book.reduce((t, f) => t + val(f), 0) / start : null;
     v['grr' + w] = start ? book.reduce((t, f) => t + Math.min(val(f), f[3]), 0) / start : null;
@@ -140,7 +153,8 @@ function renderAmCard(am) {
   const rows = ms.map((m) => {
     const lvl = scLevel(m.total);
     return `<tr class="${m.source}"><td class="txt">${esc(amYmLabel(m.ym))}${m.source === 'partial' ? ' <small>to date</small>' : m.source === 'calc' ? ' <small>calculated</small>' : ''}</td>
-      ${AM_METRICS.map((x) => `<td><span class="am-v">${amFmt(x, m.values[x.key])}</span>${amChip(m.scores[x.key])}</td>`).join('')}
+      ${AM_METRICS.map((x) => `<td>${m.source === 'history' ? `<span class="am-v" title="Saved history: no firm detail">${amFmt(x, m.values[x.key])}</span>`
+        : `<button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="${x.key}" title="See the firms behind this number">${amFmt(x, m.values[x.key])}</button>`}${amChip(m.scores[x.key])}</td>`).join('')}
       <td><b class="am-total">${m.total == null ? '–' : m.total.toFixed(2)}</b>${lvl ? `<span class="am-lvl l${lvl[0]}">${lvl[0]}</span>` : ''}</td>
       <td>${m.upsell == null ? '–' : fmtMoney(m.upsell)}</td></tr>`;
   }).join('');
@@ -150,7 +164,7 @@ function renderAmCard(am) {
     ${amLevelHtml(lv, year)}
     <div class="am-chart-wrap"><canvas id="amChart" height="90"></canvas></div>
     <div class="table-wrap am-table-wrap"><table class="am-table"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
-    <p class="mrr-note">Each metric is scored 1–5 with the rubric below; the total is the average of the scores that have data. Months through October 2026 are the saved history (with its exclusions); later months are calculated from the dashboard’s CSM and Implementation data, leaving out firms excluded on the dashboard. The current month is “to date”.</p>
+    <p class="mrr-note">Each metric is scored 1–5 with the rubric below; the total is the average of the scores that have data. Months through October 2026 are the saved history (with its exclusions); later months are calculated from the dashboard’s CSM and Implementation data, leaving out firms excluded on the dashboard. The current month is “to date”. Click a calculated number to see the firms behind it${overridesUnlocked ? ' and exclude any that shouldn’t count' : ''}.</p>
     <section class="res-section"><div class="section-head"><h2>Competencies</h2><span class="rule"></span><span class="note">Rated each quarter · <a href="${AM_REVIEW_DOC}" target="_blank" rel="noopener">what each level means ↗</a></span></div>
       <div class="panel" id="amComps">${amCompsHtml(am, year)}</div></section>
     ${amRubricHtml(true)}`;
@@ -163,6 +177,54 @@ function renderAmCard(am) {
       options: { plugins: { legend: { display: false } }, scales: { y: { min: 1, max: 5, ticks: { stepSize: 1 } }, x: { ticks: { maxRotation: 0, autoSkip: true } } } },
     });
   }
+}
+
+/* ---- drill-in: the firms behind a calculated number (Exclude for managers in Manager mode) ---- */
+function amDrill(am, ym, key) {
+  const m = AM_METRICS.find((x) => x.key === key);
+  const calc = amCalc(am, ym);
+  const head = `${am} — ${m.label}, ${amYmLabel(ym)}`;
+  const excl = (id, name, area) => (overridesUnlocked ? `<td>${exclButton(id, name, area)}</td>` : '');
+  const exclTh = overridesUnlocked ? '<th></th>' : '';
+  const shortDate = (d) => { const t = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? d + 'T12:00:00' : d); return Number.isNaN(t.getTime()) ? esc(d || '—') : t.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+  let sub = '', body = '';
+  if (key === 'csat' || key === 'onb') {
+    const type = key === 'csat' ? 'csat' : 'closed';
+    const rows = amEvents(am, ym).filter((e) => e.Type === type && toNumber(key === 'csat' ? e.Score : e.Days) > 0)
+      .sort((a, b) => (amEvExcluded(a) - amEvExcluded(b)) || String(b.Date).localeCompare(String(a.Date)));
+    const counted = rows.filter((e) => !amEvExcluded(e));
+    sub = key === 'csat'
+      ? `${counted.length} onboarding CSAT response${counted.length === 1 ? '' : 's'} · average ${amFmt(m, calc.values.csat)} (score ÷ 5)`
+      : `${counted.length} onboarding${counted.length === 1 ? '' : 's'} finished · average ${amFmt(m, calc.values.onb)} days`;
+    body = rows.length ? `<div class="table-wrap"><table class="drill-table mrr-table"><thead><tr><th>Firm</th><th>Date</th><th>${key === 'csat' ? 'Score' : 'Days'}</th>${key === 'csat' ? '<th>Comment</th>' : ''}${exclTh}</tr></thead><tbody>
+      ${rows.map((e) => { const x = amEvExcluded(e); return `<tr${exclRow(x)}><td>${esc(e.Name || '—')}${x ? exclTag() : ''}</td><td>${shortDate(e.Date)}</td>
+        <td>${key === 'csat' ? `${esc(e.Score)} / 5` : esc(e.Days)}</td>${key === 'csat' ? `<td>${e.Comment ? `<span class="drill-comment">${esc(e.Comment)}</span>` : '<span class="muted">–</span>'}</td>` : ''}
+        ${x ? (overridesUnlocked ? '<td></td>' : '') : excl(e.FirmId, e.Name, 'IM')}</tr>`; }).join('')}</tbody></table></div>`
+      : `<div class="empty-note">No ${key === 'csat' ? 'onboarding CSAT responses' : 'finished onboardings'} for ${esc(am)} in ${esc(amYmLabel(ym))}.</div>`;
+  } else {
+    const w = Number(key.replace(/\D/g, ''));
+    const { book, val, cohort } = amBook(am, ym, w);
+    const xb = amBook(am, ym, w, true).book;
+    const start = book.reduce((t, f) => t + f[3], 0);
+    sub = `${book.length} firm${book.length === 1 ? '' : 's'} whose first paid month was ${amYmLabel(cohort)} · NRR ${amFmt(m, calc.values['nrr' + w])} · GRR ${amFmt(m, calc.values['grr' + w])} · starting MRR ${fmtMoney(start)}`;
+    const list = book.map((f) => ({ f, x: false })).concat(xb.map((f) => ({ f, x: true })))
+      .sort((a, b) => (a.x - b.x) || ((val(a.f) - a.f[3]) - (val(b.f) - b.f[3])));
+    body = list.length ? `<div class="table-wrap"><table class="drill-table mrr-table"><thead><tr><th>Firm</th><th>Starting MRR</th><th>MRR at month ${w}</th><th>Change</th><th>Counts for GRR</th>${exclTh}</tr></thead><tbody>
+      ${list.map(({ f, x }) => { const now = val(f), d = now - f[3]; return `<tr${exclRow(x)}><td>${esc(f[0])}${now === 0 ? ' <span class="mrr-badge">cancelled</span>' : ''}${x ? exclTag() : ''}</td>
+        <td>${fmtMoney(f[3])}</td><td>${fmtMoney(now)}</td><td><b class="${d >= 0 ? 'pos' : 'neg'}">${d >= 0 ? '+' : '−'}${fmtMoney(Math.abs(d))}</b></td><td>${fmtMoney(Math.min(now, f[3]))}</td>
+        ${x ? (overridesUnlocked ? '<td></td>' : '') : excl(f[6], f[0], 'CSM')}</tr>`; }).join('')}</tbody></table></div>
+      <p class="mrr-note">NRR = MRR at month ${w} ÷ starting MRR. GRR counts each firm at no more than it started with, so it only shows what was kept.</p>`
+      : `<div class="empty-note">No firms in ${esc(am)}’s ${esc(amYmLabel(cohort))} cohort.</div>`;
+  }
+  MRR.drill = null;
+  mrrModal(head, sub, body + (overridesUnlocked ? '' : '<p class="mrr-note">Managers in Manager mode can exclude a firm from here.</p>'));
+}
+
+// After a firm is excluded from a scorecard drill: the CSM numbers rebuild, then the card redraws.
+async function amAfterExclusion() {
+  if (SC_TAB !== 'am' || !AMS.current) return;
+  try { await (CSM.loading || Promise.resolve()); } catch (e) { /* keep the old numbers */ }
+  if (AMS.current && SC_TAB === 'am') renderAmCard(AMS.current);
 }
 
 // Side-by-side for the last saved months, so the calculation can be trusted before it takes over.
@@ -336,6 +398,8 @@ function setupAmScorecards() {
     amCompSave(t.dataset.q, t.dataset.comp, 'note', t.value);
   });
   body.addEventListener('click', (e) => {
+    const dr = e.target.closest('.am-drill');
+    if (dr && AMS.current) { amDrill(AMS.current, dr.dataset.ym, dr.dataset.k); return; }
     const nb = e.target.closest('.am-qnote');
     if (nb) {
       const key = `${nb.dataset.q}|${nb.dataset.comp}`;

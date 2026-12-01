@@ -1538,3 +1538,5 @@ a.ra-ref:hover{color:var(--lm-blue)}
 .mo-send{font:700 14px var(--font);color:#fff;background:linear-gradient(90deg,#068bff,#00cfdc);border:none;border-radius:999px;padding:9px 22px;cursor:pointer}
 .mo-send:disabled{opacity:.7;cursor:default}
 .mo-send:focus-visible{outline:2px solid var(--lm-blue);outline-offset:2px}
+button.am-drill{font:inherit;background:none;border:0;padding:1px 4px;margin:-1px -4px;border-radius:6px;cursor:pointer;text-decoration:underline dotted var(--text-3);text-underline-offset:3px}
+button.am-drill:hover{background:var(--surface-2);color:var(--lm-blue)}
