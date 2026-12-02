@@ -126,6 +126,40 @@ window.CS_DEMO = true;
   window.DEMO_FIRM = (id) => FIRMS.find((f) => f.id === String(id));
   window.DEMO_FIRMS = () => FIRMS;
 
+  // CSM tab ▸ This week (js/csm-actions.js): each CSM firm with the fields the five lists need, made up but steady per firm.
+  window.CSMA_SOURCE = async () => {
+    const hash = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+    const ago = (n) => dayOff(Math.round(n));
+    const accounts = FIRMS.filter((f) => f.csm && !f.cancelled).map((f) => {
+      const r = (k) => hash(f.id + k), q = 1 - f.score / 100;
+      const signup = new Date(f.signup + 'T12:00:00'), ren = new Date(signup);
+      while (ren < new Date()) ren.setFullYear(ren.getFullYear() + 1);
+      const leads = Math.round((f.mrr / 9) * (0.5 + r('l')));
+      const npsHas = r('n') < 0.45;
+      const merlin = !!f.ai;
+      return {
+        id: f.id, name: f.name, csm: f.csm, mrr: f.mrr, agency: !!f.partner,
+        onboardingStatus: f.onboarding ? f.status : r('ne') < 0.04 ? 'Complete - Never Engaged' : 'Complete',
+        onboardingSince: f.onboarding ? f.signup : '', goLive: f.onboarding ? '' : f.doneDay, firstSubStart: f.signup,
+        renewalDate: f.annual ? ren.toISOString().slice(0, 10) : '',
+        subStatus: f.annual && f.score > 75 ? 'non_renewing' : f.overdue ? 'delinquent' : r('p') < 0.02 ? 'paused' : 'active',
+        cancelRequested: f.score > 92, health: f.score < 33 ? 'good' : f.score < 67 ? 'okay' : 'bad',
+        renewalCallBooked: r('rc') < 0.3, lastContact: r('lc') < 0.04 ? '' : ago(3 + r('lc2') * (f.score > 60 ? 260 : 120)), nextMeeting: f.next || '',
+        loginDaysPerWeek: Math.round(Math.min(5, 5 * (0.35 + q) * (0.8 + 0.4 * r('lg'))) * 10) / 10,
+        leadsPerMonth: leads, leadsPrior3mo: r('ld') < 0.12 ? leads * (1.5 + r('ld2')) : leads * (0.85 + 0.3 * r('ld3')),
+        nps: npsHas ? Math.max(0, Math.min(10, Math.round(10 * q + 3 * (r('nv') - 0.5)))) : null, npsDate: npsHas ? ago(20 + r('nd') * 420) : '',
+        ticketsNormal: 1 + Math.round(r('tn') * 5), ticketsRecent: r('tr') < 0.08 ? 8 + Math.round(r('tr2') * 6) : Math.round(r('tr3') * 5),
+        merlinCustomer: merlin, merlinUsagePct: merlin ? Math.round(f.ai.used / f.ai.quota * 100) : null,
+        merlinUsageChange: merlin ? Math.round(-80 + r('mc') * 120) : null, merlinAddonNonRenewing: merlin && r('mn') < 0.06,
+        aiTickets60: merlin && r('at') < 0.1 ? 1 + Math.round(r('at2')) : 0, merlinBoughtDate: merlin ? ago(15 + r('mb') * 300) : '', setupCallDate: merlin && r('sc') < 0.75 ? ago(10 + r('sc2') * 200) : '',
+        demoOutcome: merlin ? 'Signed Up' : ['', '', '', 'Interested: send quote needs f/u', 'Not interested'][Math.floor(r('do') * 5)], demoDate: ago(5 + r('dd') * 200),
+        qualifyInterest: !merlin && r('qi') < 0.1, productsInterested: !merlin && r('pi') < 0.08 ? 'Merlin Engage' : '',
+        lastAdvocacyAsk: r('aa') < 0.12 ? ago(10 + r('aa2') * 300) : '', optedTwiceYear: r('ot') < 0.45,
+      };
+    });
+    return { asOf: new Date().toISOString(), bands: { top: 850, mid: 550, min: 400 }, accounts };
+  };
+
   /* ---------- sheet tabs ---------- */
   const SUP = window.DEMO_SUPPORT || {};
   const CZ_COLUMNS = ['Name', 'FirmId', 'PracticeArea', 'AccountManager', 'MRR', 'TotalContract', 'ChargebeeStatus', 'ContractStatus', 'TermEnd', 'RemainingCycles',

@@ -309,7 +309,9 @@ function renderCsm() {
     </article>`;
   }).join('');
 
+  if (typeof loadCsmActions === 'function' && window.CSMA_SOURCE && !CSMA.data && !CSMA.loading) loadCsmActions();
   document.getElementById('csmBody').innerHTML = `
+    <div id="csmActions">${typeof csmActionsHtml === 'function' ? csmActionsHtml() : ''}</div>
     <div id="csmHandoffs">${csmHandoffsHtml()}</div>
     <div class="mrr-panel-head csm-head"><h3>${who && !isManager() ? 'Your book' : 'By rep'} <span id="csmExcl">${exclEntry('CSM')}</span></h3>
       <span class="mrr-step"><button type="button" data-csm-ym="-1" ${CSM.ym <= min ? 'disabled' : ''} aria-label="Previous month">‹</button><b>${esc(mrrYmLabel(CSM.ym))}</b><button type="button" data-csm-ym="1" ${CSM.ym >= cur ? 'disabled' : ''} aria-label="Next month">›</button></span></div>

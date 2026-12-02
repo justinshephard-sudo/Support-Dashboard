@@ -2060,3 +2060,42 @@ body.au-open{overflow:hidden}
 .st-note{font-size:12px;color:var(--text-1);margin:8px 0 0}
 .st-miss{font-size:12px;font-weight:700;color:var(--st-critical)}
 @media (max-width:760px){.st-row{grid-template-columns:1fr}.st-dist{grid-template-columns:1fr}}
+
+/* ===== CSM tab ▸ This week (js/csm-actions.js) ===== */
+.csma{background:var(--surface-1);border:1px solid var(--border);border-radius:20px;padding:18px 20px;margin:8px 0 22px}
+.csma-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.csma-head h3{margin:2px 0 0;font-size:20px;color:var(--text-1)}
+.csma-head h3 small{font-size:13px;font-weight:500;color:var(--text-3);margin-left:6px}
+.csma-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.csma-card{text-align:left;font:inherit;cursor:pointer;background:var(--surface-2);border:1px solid var(--border);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:2px}
+.csma-card:hover{border-color:var(--lm-blue)}
+.csma-card span{font-size:12.5px;font-weight:700;color:var(--text-2)}
+.csma-card b{font-size:26px;color:var(--text-1);font-variant-numeric:tabular-nums;line-height:1.15}
+.csma-card small{font-size:11.5px;color:var(--text-3)}
+.csma-card.cleanup b{color:var(--st-warn)}
+.csma-sec{border-top:1px solid var(--border);padding:4px 0}
+.csma-sec>summary{cursor:pointer;padding:10px 2px;font-size:14px;color:var(--text-1);list-style:none;display:flex;gap:8px;align-items:center}
+.csma-sec>summary::before{content:"▸";color:var(--text-3);width:12px}
+.csma-sec[open]>summary::before{content:"▾"}
+.csma-sec>summary::-webkit-details-marker{display:none}
+.csma-goal{font-size:12.5px;color:var(--text-3);margin:0 0 8px 20px}
+.csma-table td{vertical-align:top;font-size:12.5px}
+.csma-table th{white-space:nowrap}
+.csma-why{min-width:220px;max-width:340px;color:var(--text-1)}
+.csma-acct{font:600 13px var(--font);color:var(--lm-blue);background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.csma-acct:hover{text-decoration:underline}
+.csma-ext{font-size:11px}
+.csma-tag{display:inline-block;font-size:10.5px;font-weight:700;border-radius:999px;padding:1px 7px;margin:0 3px 3px 0;background:var(--surface-2);color:var(--text-2);white-space:nowrap}
+.csma-tag.over{background:color-mix(in srgb,var(--st-critical) 14%,transparent);color:var(--st-critical)}
+.csma-list{font-size:11px;font-weight:700;color:var(--text-2);white-space:nowrap}
+.csma-acts{white-space:nowrap}
+.csma-acts .mgr-btn{padding:3px 8px;font-size:11.5px;margin:0 2px 2px 0}
+.csma-done td{opacity:.55}
+.csma-done td:not(.csma-acts){text-decoration:line-through}
+.csma-noteform{display:flex;flex-direction:column;gap:4px;margin-top:6px;min-width:200px}
+.csma-noteform textarea{font:12.5px var(--font);border:1px solid var(--border);border-radius:8px;padding:6px;background:var(--surface-1);color:var(--text-1)}
+.csma-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--lm-navy);color:#fff;font-size:13px;font-weight:600;border-radius:999px;padding:9px 16px;z-index:50;box-shadow:var(--shadow-md)}
+.csma-table td{white-space:normal;line-height:1.35}
+.csma-table td:nth-child(2){white-space:nowrap}
+.csma-table td.csma-why{min-width:240px;max-width:360px}
+.csma-table td:has(> .csma-acct){min-width:170px}
