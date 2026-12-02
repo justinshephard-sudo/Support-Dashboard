@@ -2099,3 +2099,4 @@ body.au-open{overflow:hidden}
 .csma-table td:nth-child(2){white-space:nowrap}
 .csma-table td.csma-why{min-width:240px;max-width:360px}
 .csma-table td:has(> .csma-acct){min-width:170px}
+.csma-pager{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:8px 0 2px;font-size:12.5px;color:var(--text-2)}

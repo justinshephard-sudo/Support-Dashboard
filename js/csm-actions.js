@@ -19,7 +19,8 @@
    Done / Snooze: window.CSMA_STORE = { load: async () => ({ [id]: {status, sig, at, until, note, by} }), save: async (id, rec) }
    (defaults to this browser's storage; the spec's Salesforce fields can plug in here once decided).
    ========================================================================== */
-const CSMA = { data: null, loading: null, error: '', store: {}, open: {}, noteFor: null, toast: '' };
+const CSMA = { data: null, loading: null, error: '', store: {}, open: {}, noteFor: null, toast: '', qPage: 0 };
+const CSMA_QUEUE_PAGE = 10;
 const CSMA_LISTS = [
   { key: 'renew', label: 'Renewals', icon: '🔁', goal: 'Keep accounts through renewal, especially the first one.' },
   { key: 'risk', label: 'At risk', icon: '⚠️', goal: 'Catch accounts sliding toward churn before they ask to cancel.' },
@@ -243,7 +244,15 @@ function csmActionsHtml() {
     <div class="csma-cards">${cards}</div>
     ${manager}
     <details class="csma-sec" open><summary><b>📋 This week</b> <span class="muted">${queue.length} to do · ${qDone} done</span></summary>
-      ${queue.length ? csmaTable(queue, 'queue') : '<div class="empty-note">Nothing due this week. 🎉</div>'}
+      ${queue.length ? (() => {
+        const pages = Math.ceil(queue.length / CSMA_QUEUE_PAGE);
+        CSMA.qPage = Math.min(CSMA.qPage, pages - 1);
+        const from = CSMA.qPage * CSMA_QUEUE_PAGE;
+        return csmaTable(queue.slice(from, from + CSMA_QUEUE_PAGE), 'queue') + (pages > 1 ? `<div class="csma-pager">
+          <button type="button" class="mgr-btn" data-csma-page="-1" ${CSMA.qPage ? '' : 'disabled'}>‹ Prev</button>
+          <span>${from + 1}–${Math.min(queue.length, from + CSMA_QUEUE_PAGE)} of ${queue.length}</span>
+          <button type="button" class="mgr-btn" data-csma-page="1" ${CSMA.qPage < pages - 1 ? '' : 'disabled'}>Next ›</button></div>` : '');
+      })() : '<div class="empty-note">Nothing due this week. 🎉</div>'}
       <p class="mrr-note">Calls due under each account’s call rhythm, every Non-Renewing account and renewal in the next 30 days, the top 5 At risk, AI at risk and AI upsells, and the top 3 promoters. Capped at ${CSMA_QUEUE_CAP}; resets each Monday. Done rows stay struck through until then.</p></details>
     ${CSMA_LISTS.map((l) => { const rows = built.lists[l.key].filter((r) => r.state !== 'snoozed' && r.state !== 'done'); const hidden = built.lists[l.key].length - rows.length;
       return `<details class="csma-sec" id="csma-${l.key}" ${CSMA.open[l.key] ? 'open' : ''} data-csma-sec="${l.key}"><summary><b>${l.icon} ${l.label}</b> <span class="muted">${rows.length}${hidden ? ` · ${hidden} done or snoozed` : ''}</span></summary>
@@ -318,6 +327,7 @@ function setupCsmActions() {
       setTimeout(() => { if (typeof openFirm === 'function') openFirm(el.dataset.csmaFirm); }, 150);
       return;
     }
+    if ((el = t.closest('[data-csma-page]'))) { CSMA.qPage = Math.max(0, CSMA.qPage + Number(el.dataset.csmaPage)); csmaRedraw(); return; }
     if (t.closest('[data-csma-refresh]')) { CSMA.data = null; csmaRedraw(); loadCsmActions(true); }
   });
   document.addEventListener('toggle', (e) => { const d = e.target; if (d.matches && d.matches('#csmActions [data-csma-sec]')) CSMA.open[d.dataset.csmaSec] = d.open; }, true);

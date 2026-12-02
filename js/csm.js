@@ -702,7 +702,7 @@ function setupCsm() {
   const root = document.getElementById('csm');
   if (!root) return;
   const repSel = document.getElementById('csmRep');
-  if (repSel) repSel.addEventListener('change', () => { CSM.rep = repSel.value; renderCsm(); });
+  if (repSel) repSel.addEventListener('change', () => { CSM.rep = repSel.value; if (typeof CSMA !== 'undefined') CSMA.qPage = 0; renderCsm(); });   // a different book starts on page 1 of This week
   root.addEventListener('click', (e) => {
     const t = e.target;
     if (t.closest('#csmRefresh')) { loadCsm(true); loadCsmHandoffs(true); return; }
