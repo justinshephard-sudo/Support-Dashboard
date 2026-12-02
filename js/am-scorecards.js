@@ -77,15 +77,20 @@ function amBook(am, ym, w, excluded) {
 }
 
 // One AM's numbers for one month, from the dashboard's own data.
-function amCalc(am, ym) {
+// histX: also leave out the firms the saved history left out (to compare with a saved month, like the drill-in does).
+function amCalc(am, ym, histX) {
   const v = {}, s = {};
+  const hx = (key) => (histX ? new Set(amHistExcluded(am, ym, key).map(amNameKey)) : new Set());
+  const hxCsat = hx('csat'), hxOnb = hx('onb');
   const ev = amEvents(am, ym).filter((e) => !amEvExcluded(e));
-  const csat = ev.filter((e) => e.Type === 'csat' && toNumber(e.Score)).map((e) => toNumber(e.Score));
+  const csat = ev.filter((e) => e.Type === 'csat' && toNumber(e.Score) && !hxCsat.has(amNameKey(e.Name))).map((e) => toNumber(e.Score));
   v.csat = csat.length ? csat.reduce((a, b) => a + b, 0) / csat.length / 5 : null;
-  const days = ev.filter((e) => e.Type === 'closed' && toNumber(e.Days) > 0).map((e) => toNumber(e.Days));
+  const days = ev.filter((e) => e.Type === 'closed' && toNumber(e.Days) > 0 && !hxOnb.has(amNameKey(e.Name))).map((e) => toNumber(e.Days));
   v.onb = days.length ? days.reduce((a, b) => a + b, 0) / days.length : null;
   [3, 6, 13].forEach((w) => {
-    const { book, val } = amBook(am, ym, w);
+    const hxW = hx('nrr' + w);
+    const { val } = amBook(am, ym, w);
+    const book = amBook(am, ym, w).book.filter((f) => !hxW.has(amNameKey(f[0])));
     const start = book.reduce((t, f) => t + f[3], 0);
     v['nrr' + w] = start ? book.reduce((t, f) => t + val(f), 0) / start : null;
     v['grr' + w] = start ? book.reduce((t, f) => t + Math.min(val(f), f[3]), 0) / start : null;
@@ -193,12 +198,15 @@ function renderAmCard(am) {
   document.getElementById('scSub').textContent = 'Account Manager scorecard · newest month first';
   const ms = amMonths(am);
   const head = `<tr><th class="txt">Month</th>${AM_METRICS.map((m) => `<th>${esc(m.label)}</th>`).join('')}<th>Total</th><th>Upsell MRR</th></tr>`;
+  // Saved (Johnny's) months also show the dashboard's own calculation in parentheses; orange = a different score.
+  const calcOf = (m, val, sc) => (m.source !== 'history' ? '' : `<small class="am-calc${sc ? ' am-diff' : ''}" title="The dashboard’s calculation from its own data">(${val})</small>`);
   const rows = ms.map((m) => {
     const lvl = scLevel(m.total);
+    const c = m.source === 'history' ? amCalc(am, m.ym, true) : null;
     return `<tr class="${m.source}"><td class="txt">${esc(amYmLabel(m.ym))}${m.source === 'partial' ? ' <small>to date</small>' : m.source === 'calc' ? ' <small>calculated</small>' : ''}</td>
-      ${AM_METRICS.map((x) => `<td><button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="${x.key}" title="${m.source === 'history' ? 'See the firms the dashboard finds for this saved number' : 'See the firms behind this number'}">${amFmt(x, m.values[x.key])}</button>${amChip(m.scores[x.key])}</td>`).join('')}
-      <td><b class="am-total">${m.total == null ? '–' : m.total.toFixed(2)}</b>${lvl ? `<span class="am-lvl l${lvl[0]}">${lvl[0]}</span>` : ''}</td>
-      <td>${m.upsell == null ? '–' : `<button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="upsell" title="See the upgrades behind this number">${fmtMoney(m.upsell)}</button>`}</td></tr>`;
+      ${AM_METRICS.map((x) => `<td><button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="${x.key}" title="${m.source === 'history' ? 'See the firms the dashboard finds for this saved number' : 'See the firms behind this number'}">${amFmt(x, m.values[x.key])}</button>${c ? calcOf(m, amFmt(x, c.values[x.key]), (m.scores[x.key] ?? null) !== (c.scores[x.key] ?? null)) : ''}${amChip(m.scores[x.key])}</td>`).join('')}
+      <td><b class="am-total">${m.total == null ? '–' : m.total.toFixed(2)}</b>${c ? calcOf(m, c.total == null ? '–' : c.total.toFixed(2), false) : ''}${lvl ? `<span class="am-lvl l${lvl[0]}">${lvl[0]}</span>` : ''}</td>
+      <td>${m.upsell == null ? '–' : `<button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="upsell" title="See the upgrades behind this number">${fmtMoney(m.upsell)}</button>`}${c ? calcOf(m, c.upsell == null ? '–' : fmtMoney(c.upsell), false) : ''}</td></tr>`;
   }).join('');
   const year = String(new Date().getFullYear());
   const lv = amAnnualLevel(am, year);
@@ -206,7 +214,7 @@ function renderAmCard(am) {
     ${amLevelHtml(lv, year)}
     <div class="am-chart-wrap"><canvas id="amChart" height="90"></canvas></div>
     <div class="table-wrap am-table-wrap"><table class="am-table"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
-    <p class="mrr-note">Each metric is scored 1–5 with the rubric below; the total is the average of the scores that have data. Months through October 2026 are the saved history (with its exclusions); later months are calculated from the dashboard’s CSM and Implementation data, leaving out firms excluded on the dashboard. The current month is “to date”. Click any number to see the firms behind it${overridesUnlocked ? ' and exclude any that shouldn’t count' : ''}; for saved months the firms come from the dashboard’s own data, so they can differ a little from the saved number.</p>
+    <p class="mrr-note">Each metric is scored 1–5 with the rubric below; the total is the average of the scores that have data. Months through October 2026 are the saved history (with its exclusions), with the dashboard’s own calculation for the same month in (parentheses), highlighted orange where it would give a different score; later months are calculated from the dashboard’s CSM and Implementation data, leaving out firms excluded on the dashboard. The current month is “to date”. Click any number to see the firms behind it${overridesUnlocked ? ' and exclude any that shouldn’t count' : ''}; for saved months the firms come from the dashboard’s own data, so they can differ a little from the saved number.</p>
     <section class="res-section"><div class="section-head"><h2>Competencies</h2><span class="rule"></span><span class="note">Rated each quarter · <a href="${AM_REVIEW_DOC}" target="_blank" rel="noopener">what each level means ↗</a></span></div>
       <div class="panel" id="amComps">${amCompsHtml(am, year)}</div></section>
     ${amRubricHtml(true)}`;
