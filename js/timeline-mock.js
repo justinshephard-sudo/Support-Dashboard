@@ -81,7 +81,7 @@
     add('change', new Date(f.signup + 'T12:00:00').getTime(), 'Became a customer', `Closed Won · starting MRR $${f.start}`, 'Salesforce');
     // Notes (seeded + added)
     if (rnd() < 0.7) add('note', ago(int(3, span), 2), 'Note', pick(['Managing partner is the decision maker; paralegal Sam runs day to day.', 'Wants to add a second practice area next quarter.', 'Sensitive about price — mention annual discount at renewal.', 'Heavy SMS users; watch overage.']), rep);
-    (NOTES[firmId] || []).forEach((n) => add('note', new Date(n.at).getTime(), 'Note', n.text, n.by));
+    (NOTES[firmId] || []).forEach((n, k) => add('note', new Date(n.at).getTime(), 'Note', n.text, n.by, { id: String(k), pinned: !!n.pinnedAt, pinnedAt: n.pinnedAt, pinnedBy: n.pinnedBy }));
     // Completed tasks
     (window.DEMO_TASKS ? window.DEMO_TASKS.forFirm(firmId) : []).filter((t) => t.done).forEach((t) => add('task', new Date((t.doneAt || t.due) + 'T15:00:00').getTime(), 'Task done: ' + t.title, t.source === 'auto' ? 'From automation · ' + t.auto : 'Added by ' + t.by, t.who, { tone: 'good' }));
 
@@ -90,6 +90,16 @@
   }
 
   const S = { firm: null, filter: 'all', more: false, data: null };
+  // Pin / unpin a note: pinned notes stay at the top of the timeline (newest pin first) until unpinned.
+  function pin(id, on, done) {
+    const n = (NOTES[S.firm] || [])[Number(id)];
+    if (n) {
+      const by = window.DEMO_PERSONA ? window.DEMO_PERSONA().name : 'You';
+      if (on) { n.pinnedAt = new Date().toISOString(); n.pinnedBy = by === 'Test Manager' ? 'Clare Struzzi' : by; } else { delete n.pinnedAt; delete n.pinnedBy; }
+      saveNotes();
+    }
+    done();
+  }
   const when = (s) => { const d = new Date(s); return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }) + ' · ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
   const monthOf = (s) => new Date(s).toLocaleDateString([], { month: 'long', year: 'numeric' });
   const dueLabel = (d) => { const n = Math.round((new Date(d + 'T12:00:00') - new Date(new Date().toDateString())) / DAY); return n < 0 ? `${-n}d overdue` : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : new Date(d + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' }); };
@@ -98,7 +108,8 @@
     const D = S.data = build(S.firm);
     if (!D.f) return '';
     const counts = {}; D.items.forEach((i) => { counts[i.type] = (counts[i.type] || 0) + 1; });
-    const list = D.items.filter((i) => S.filter === 'all' || i.type === S.filter);
+    const pinned = D.items.filter((i) => i.pinned).sort((a, b) => String(b.pinnedAt || '').localeCompare(String(a.pinnedAt || '')));
+    const list = D.items.filter((i) => !i.pinned && (S.filter === 'all' || i.type === S.filter));
     const future = list.filter((i) => i.future), past = list.filter((i) => !i.future);
     const shown = S.more ? past : past.slice(0, 18);
     let lastM = '';
@@ -115,13 +126,17 @@
         <form class="tl-note" data-tl-note><textarea name="text" rows="3" placeholder="Add a note for the team about ${e(short(D.f.name))}…" aria-label="Add a note"></textarea><button type="submit" class="au-btn sm primary">Save note</button></form>
       </div>
       <div class="em-chips tl-chips"><button type="button" data-tl-filter="all" class="${S.filter === 'all' ? 'on' : ''}">All</button>${Object.entries(TYPES).filter(([k]) => counts[k]).map(([k, [ic, l]]) => `<button type="button" data-tl-filter="${k}" class="${S.filter === k ? 'on' : ''}">${ic} ${l} <span>${counts[k]}</span></button>`).join('')}</div>
+      ${pinned.length ? `<ul class="tl-feed tl-pinned">${'<li class="tl-month">📌 Pinned</li>' + pinned.map(item).join('')}</ul>` : ''}
       ${future.length ? `<ul class="tl-feed">${'<li class="tl-month">Coming up</li>' + future.map(item).join('')}</ul>` : ''}
       <ul class="tl-feed">${rows || '<li class="tl-none">Nothing here yet.</li>'}</ul>
       ${past.length > 18 && !S.more ? `<button type="button" class="au-btn sm tl-more" data-tl-more>Show ${past.length - 18} older</button>` : ''}`;
   }
   function item(i) {
     const [ic] = TYPES[i.type] || ['•'];
-    return `<li class="tl-item t-${i.type}${i.tone ? ' ' + i.tone : ''}"><span class="tl-ic">${ic}</span><div class="tl-body"><b>${e(i.title)}</b>${i.detail ? `<p>${e(i.detail)}</p>` : ''}<small>${i.who ? e(i.who) + ' · ' : ''}${e(when(i.at))}</small></div></li>`;
+    const pinBtn = i.type === 'note' && i.id != null
+      ? `<button type="button" class="tl-pin${i.pinned ? ' on' : ''}" data-tl-pin="${e(i.id)}" data-on="${i.pinned ? 1 : 0}" aria-pressed="${i.pinned ? 'true' : 'false'}" title="${i.pinned ? 'Unpin' : 'Pin to the top of the timeline'}">📌 ${i.pinned ? 'Unpin' : 'Pin'}</button>` : '';
+    const pinnedBy = i.pinned && i.pinnedBy ? ` · pinned by ${e(i.pinnedBy)}` : '';
+    return `<li class="tl-item t-${i.type}${i.tone ? ' ' + i.tone : ''}${i.pinned ? ' pinned' : ''}"><span class="tl-ic">${ic}</span><div class="tl-body">${pinBtn}<b>${e(i.title)}</b>${i.detail ? `<p>${e(i.detail)}</p>` : ''}<small>${i.who ? e(i.who) + ' · ' : ''}${e(when(i.at))}${pinnedBy}</small></div></li>`;
   }
   function draw(card) { card.innerHTML = html(); }
 
@@ -136,6 +151,7 @@
     card.addEventListener('click', (ev) => {
       const q = (s) => ev.target.closest(s); let el;
       if ((el = q('[data-tl-filter]'))) { S.filter = el.dataset.tlFilter; draw(card); }
+      else if ((el = q('[data-tl-pin]'))) { el.disabled = true; pin(el.dataset.tlPin, el.dataset.on !== '1', () => draw(card)); }
       else if (q('[data-tl-more]')) { S.more = true; draw(card); }
       else if ((el = q('[data-tl-done]'))) { window.DEMO_TASKS.toggle(el.dataset.tlDone); draw(card); }
       else if (q('[data-tl-addtask]')) { S.addTask = true; draw(card); card.querySelector('[data-tl-taskform] input')?.focus(); }

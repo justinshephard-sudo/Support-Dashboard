@@ -1940,6 +1940,13 @@ body.au-open{overflow:hidden}
 .tl-body small{display:block;font-size:11.5px;color:var(--text-3);margin-top:2px}
 .tl-none{font-size:13px;color:var(--text-3);padding:6px 0}
 .tl-more{margin-top:8px}
+.tl-pin{float:right;margin:0 0 4px 8px;font:600 11.5px var(--font);color:var(--text-3);background:none;border:1px solid transparent;border-radius:999px;padding:2px 8px;cursor:pointer;opacity:0;transition:opacity .15s}
+.tl-item:hover .tl-pin,.tl-pin:focus-visible,.tl-pin.on{opacity:1}
+.tl-pin:hover{border-color:var(--border);color:var(--text-1)}
+.tl-pin.on{color:var(--text-2);border-color:var(--border)}
+.tl-pinned{background:color-mix(in srgb,var(--st-warn,#f5a623) 9%,var(--surface-1));border:1px solid var(--border);border-radius:12px;padding:2px 12px 6px;margin-bottom:6px}
+.tl-pinned .tl-month{margin-top:8px}
+@media (hover:none){.tl-pin{opacity:1}}
 @media (max-width:760px){.tk-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.tk-row{grid-template-columns:28px minmax(0,1fr)}.tk-due,.tk-acts{grid-column:2}.tl-top{grid-template-columns:1fr}}
 
 /* Handoff history (CSM page ▸ History, Firm Lookup ▸ Onboarding handoff) */
