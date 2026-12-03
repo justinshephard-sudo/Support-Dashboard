@@ -67,7 +67,7 @@
   /* ===================== Churn score ===================== */
   const FACTORS = {
     matters: { label: 'Matters created', unit: 'in 7 days', dir: 'min', goal: 10, max: 30 },
-    minutes: { label: 'Time in app', unit: 'minutes in 7 days', dir: 'min', goal: 50, max: 200 },
+    active: { label: 'Active days', unit: 'days with a login, matter or contact, in 7 days', dir: 'min', goal: 4, max: 7 },
     msgs: { label: 'Emails from the firm', unit: 'in 90 days', dir: 'min', goal: 3, max: 15 },
     csat: { label: 'CSAT', unit: 'average, 60 days', dir: 'min', goal: 4, max: 5 },
     logins: { label: 'Logins', unit: 'in 30 days', dir: 'min', goal: 20, max: 80 },
@@ -76,10 +76,17 @@
     meeting: { label: 'Days since last call', unit: 'days (at most)', dir: 'max', goal: 90, max: 365 },
     overdue: { label: 'Payment overdue', unit: '7+ days past due', dir: 'flag', goal: 0, max: 1 },
   };
-  const DEFAULT_SCORE = { factors: [['matters', 25], ['minutes', 25], ['msgs', 25], ['csat', 25]].map(([k, w]) => ({ k, w, goal: FACTORS[k].goal, on: true })),
+  const DEFAULT_SCORE = { factors: [['matters', 25], ['active', 25], ['msgs', 25], ['csat', 25]].map(([k, w]) => ({ k, w, goal: FACTORS[k].goal, on: true })),
     healthy: 33, atRisk: 67, by: 'Default (ChurnZero General score)', at: '' };
   let DRAFT = null;
-  const conf = () => load(KEY_SCORE, null) || DEFAULT_SCORE;
+  // Time in app (no source once ChurnZero goes) became Active days (Segment usage); saved settings move over.
+  const conf = () => {
+    const c = load(KEY_SCORE, null);
+    if (!c) return DEFAULT_SCORE;
+    (c.factors || []).forEach((x) => { if (x.k === 'minutes') { x.k = 'active'; x.goal = FACTORS.active.goal; } });
+    c.factors = (c.factors || []).filter((x) => FACTORS[x.k]);
+    return c;
+  };
   // Made-up metrics for each firm, steady per firm and in line with its current score.
   let METRICS = null;
   function metrics() {
@@ -88,7 +95,7 @@
     METRICS = (window.DEMO_FIRMS ? window.DEMO_FIRMS() : []).filter((f) => !f.cancelled && !f.onboarding).map((f) => {
       // Each metric lands near the goal × (1 − score), with ±40% noise, so today's scores come out close to the firm's churn score.
       const q = 1 - f.score / 100, n = (k) => 0.6 + 0.8 * (hash(f.id + k) % 1000) / 1000;
-      const m = { matters: FACTORS.matters.goal * q * n('a'), minutes: FACTORS.minutes.goal * q * n('b'), msgs: FACTORS.msgs.goal * q * n('c'),
+      const m = { matters: FACTORS.matters.goal * q * n('a'), active: Math.min(7, FACTORS.active.goal * q * n('b')), msgs: FACTORS.msgs.goal * q * n('c'),
         csat: Math.min(5, 1 + 4 * q * n('d')), logins: FACTORS.logins.goal * q * n('e'), merlin: f.ai ? Math.round(f.ai.used / f.ai.quota * 100) : null,
         convos: Math.round(10 * (1 - q) * n('f')), meeting: Math.round(180 * (1 - q) * n('g')), overdue: !!f.overdue };
       return { f, m };
