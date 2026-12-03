@@ -511,7 +511,7 @@ function addMonths_(d, n) { var x = new Date(d); x.setMonth(x.getMonth() + n); r
 var MONTH_END_TAB = 'CSM Retention Months';
 var HISTORY_TAB = 'CSM Firm History';
 // Bump the version whenever buildCsm_'s shape changes, so an older cached copy is never served.
-var CSM_CACHE = 'csm13_';
+var CSM_CACHE = 'csm14_';
 var HEALTH = { good: 33, bad: 67 };      // churn score: lower is healthier — good under 33, bad 67+
 // Merlin AI Health: every firm paying for the AI credits add-on (Johnny's hourly snapshot lists
 // them), graded by how much of its credit allowance it used: AI credits used in the last 30 days
@@ -612,21 +612,23 @@ function readFirmHistory_(skip) {
   var adj = {};
   try { adj = internalAdjustments_(); } catch (e) { console.error('internal $1 adjustments: ' + (e && e.message)); }
   var r2 = function (v) { return Math.round(v * 100) / 100; };
-  // The same September 2026 change took 50¢–$1.00 off firms whose price had cents (e.g. $2,237.75 → $2,237.00),
-  // and those never reach the change feed. So any August → September 2026 drop in that range is put back too,
-  // and the feed's $1.00 for that firm and month isn't added a second time.
-  var INTERNAL_YM = '2026-09';
+  // Drops of $1.00 or less (Justin, 2026-12-03): the same September 2026 change took 50¢–$1.00 off firms whose price
+  // had cents (e.g. $2,237.75 → $2,237.00), and other months have 1–25¢ rounding drops. None of these are the customer's,
+  // so in every month a firm's drop of $1.00 or less (to a price still above $0) is put back from that month on, and the
+  // feed's $1.00 for that firm and month isn't added a second time.
   firms.forEach(function (f) {
-    var i = (function () { for (var k = 1; k < f[7].length; k++) if (shift(f[2], k) === INTERNAL_YM) return k; return -1; })();
-    var drop = i > 0 && f[7][i] > 0 ? r2(f[7][i - 1] - f[7][i]) : 0;
-    if (drop >= 0.5 && drop <= 1) {
-      f[7] = f[7].map(function (v, k) { return v > 0 && k >= i ? r2(v + drop) : v; });
-      if (f[4] > 0 && checkpoint >= INTERNAL_YM) f[4] = r2(f[4] + drop);
-      if (f[5] > 0 && now >= INTERNAL_YM) f[5] = r2(f[5] + drop);
-      f.internal = 1;
+    f.small = {};
+    for (var k = 1; k < f[7].length; k++) {
+      var drop = r2(f[7][k - 1] - f[7][k]);
+      if (!(f[7][k] > 0 && drop > 0 && drop <= 1)) continue;
+      var ym = shift(f[2], k);
+      for (var j = k; j < f[7].length; j++) if (f[7][j] > 0) f[7][j] = r2(f[7][j] + drop);
+      if (f[4] > 0 && checkpoint >= ym) f[4] = r2(f[4] + drop);
+      if (f[5] > 0 && now >= ym) f[5] = r2(f[5] + drop);
+      f.small[ym] = 1;
     }
     (adj[f[6]] || []).forEach(function (a) {
-      if (f.internal && a[0] === INTERNAL_YM) return;
+      if (f.small[a[0]]) return;
       var ym = a[0], fix = -a[1];
       f[7] = f[7].map(function (v, i) { return v > 0 && shift(f[2], i) >= ym ? r2(v + fix) : v; });
       if (f[4] > 0 && checkpoint >= ym) f[4] = r2(f[4] + fix);
