@@ -1408,6 +1408,7 @@ a.ra-ref:hover{color:var(--lm-blue)}
 .am-lvl{display:inline-block;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;margin-top:3px;background:var(--surface-2);color:var(--text-2)}
 .am-lvl.l5,.am-lvl.l4{background:rgba(12,163,90,.16);color:#0b8a4d}.am-lvl.l2,.am-lvl.l1{background:rgba(214,69,69,.12);color:#c03636}
 .am-diff{background:rgba(255,144,17,.14)}
+.am-adj{font-size:9px;font-weight:700;color:var(--text-3);margin-left:2px}
 .am-table td small.am-calc{display:block;font-weight:500;border-radius:4px;padding:0 3px;margin:1px auto 2px;width:max-content}
 .am-check{margin-top:18px}
 .am-rubric table{font-size:13px;margin-top:8px}

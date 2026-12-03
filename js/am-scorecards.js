@@ -52,11 +52,33 @@ async function amLoad(force) {
   return AMS.loading;
 }
 
-// History row → { ym, am, values, scores, total, upsell, source }
+// History row → { ym, am, values, scores, total, upsell, source, adj }
+// Internal $1.00 downgrades (Sept 2026, our change, not the customer's) are taken back out of the saved numbers so they
+// don't count against the AM: a GRR a hair under 100% (≥ 99.9%) goes back to 100%, and the same cohort's NRR gets the
+// same amount back. Those metrics are re-scored with the rubric and the total recalculated; adj keeps the saved values.
+const AM_INTERNAL_FROM = '2026-09';
 function amFromHistory(r) {
-  const v = {}, s = {};
+  const v = {}, s = {}, adj = {};
   AM_METRICS.forEach((m, i) => { v[m.key] = r[2 + i * 2]; s[m.key] = r[3 + i * 2]; });
-  return { ym: r[0], am: r[1], values: v, scores: s, total: r[18], upsell: r[19], source: 'history' };
+  let total = r[18];
+  if (r[0] >= AM_INTERNAL_FROM) {
+    [3, 6, 13].forEach((w) => {
+      const g = v['grr' + w];
+      if (g == null || g >= 1 || g < 0.999) return;
+      const gap = 1 - g;
+      [['grr' + w, 1], ['nrr' + w, v['nrr' + w] == null ? null : v['nrr' + w] + gap]].forEach(([k, nv]) => {
+        if (nv == null) return;
+        adj[k] = { value: v[k], score: s[k] };
+        v[k] = nv;
+        s[k] = AM_METRICS.find((m) => m.key === k).score(amR3(nv));
+      });
+    });
+    if (Object.keys(adj).length) {
+      const present = AM_METRICS.map((m) => s[m.key]).filter((x) => x != null);
+      total = present.length ? present.reduce((a2, b2) => a2 + b2, 0) / present.length : null;
+    }
+  }
+  return { ym: r[0], am: r[1], values: v, scores: s, total, upsell: r[19], source: 'history', adj, savedTotal: r[18] };
 }
 
 // Implementation events for one AM and month; excluded firms (synced, or excluded on the page just now) are flagged.
@@ -204,8 +226,8 @@ function renderAmCard(am) {
     const lvl = scLevel(m.total);
     const c = m.source === 'history' ? amCalc(am, m.ym, true) : null;
     return `<tr class="${m.source}"><td class="txt">${esc(amYmLabel(m.ym))}${m.source === 'partial' ? ' <small>to date</small>' : m.source === 'calc' ? ' <small>calculated</small>' : ''}</td>
-      ${AM_METRICS.map((x) => `<td><button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="${x.key}" title="${m.source === 'history' ? 'See the firms the dashboard finds for this saved number' : 'See the firms behind this number'}">${amFmt(x, m.values[x.key])}</button>${c ? calcOf(m, amFmt(x, c.values[x.key]), (m.scores[x.key] ?? null) !== (c.scores[x.key] ?? null)) : ''}${amChip(m.scores[x.key])}</td>`).join('')}
-      <td><b class="am-total">${m.total == null ? '–' : m.total.toFixed(2)}</b>${c ? calcOf(m, c.total == null ? '–' : c.total.toFixed(2), false) : ''}${lvl ? `<span class="am-lvl l${lvl[0]}">${lvl[0]}</span>` : ''}</td>
+      ${AM_METRICS.map((x) => `<td><button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="${x.key}" title="${m.source === 'history' ? 'See the firms the dashboard finds for this saved number' : 'See the firms behind this number'}">${amFmt(x, m.values[x.key])}${m.adj && m.adj[x.key] ? `<sup class="am-adj" title="Internal $1.00 change taken out. Saved: ${amFmt(x, m.adj[x.key].value)}, score ${m.adj[x.key].score}">$1</sup>` : ''}</button>${c ? calcOf(m, amFmt(x, c.values[x.key]), (m.scores[x.key] ?? null) !== (c.scores[x.key] ?? null)) : ''}${amChip(m.scores[x.key])}</td>`).join('')}
+      <td><b class="am-total"${m.adj && Object.keys(m.adj).length ? ` title="Saved total ${m.savedTotal == null ? '–' : m.savedTotal.toFixed(2)} before the internal $1.00 changes were taken out"` : ''}>${m.total == null ? '–' : m.total.toFixed(2)}</b>${c ? calcOf(m, c.total == null ? '–' : c.total.toFixed(2), false) : ''}${lvl ? `<span class="am-lvl l${lvl[0]}">${lvl[0]}</span>` : ''}</td>
       <td>${m.upsell == null ? '–' : `<button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="upsell" title="See the upgrades behind this number">${fmtMoney(m.upsell)}</button>`}${c ? calcOf(m, c.upsell == null ? '–' : fmtMoney(c.upsell), false) : ''}</td></tr>`;
   }).join('');
   const year = String(new Date().getFullYear());
@@ -214,7 +236,7 @@ function renderAmCard(am) {
     ${amLevelHtml(lv, year)}
     <div class="am-chart-wrap"><canvas id="amChart" height="90"></canvas></div>
     <div class="table-wrap am-table-wrap"><table class="am-table"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
-    <p class="mrr-note">Each metric is scored 1–5 with the rubric below; the total is the average of the scores that have data. Months through October 2026 are the saved history (with its exclusions), with the dashboard’s own calculation for the same month in (parentheses), highlighted orange where it would give a different score; later months are calculated from the dashboard’s CSM and Implementation data, leaving out firms excluded on the dashboard. The current month is “to date”. Click any number to see the firms behind it${overridesUnlocked ? ' and exclude any that shouldn’t count' : ''}; for saved months the firms come from the dashboard’s own data, so they can differ a little from the saved number.</p>
+    <p class="mrr-note">Each metric is scored 1–5 with the rubric below; the total is the average of the scores that have data. Months through October 2026 are the saved history (with its exclusions), with the dashboard’s own calculation for the same month in (parentheses), highlighted orange where it would give a different score. The internal $1.00 downgrades of September 2026 don’t count against anyone: saved numbers they lowered are corrected and marked $1 (hover to see the saved value); later months are calculated from the dashboard’s CSM and Implementation data, leaving out firms excluded on the dashboard. The current month is “to date”. Click any number to see the firms behind it${overridesUnlocked ? ' and exclude any that shouldn’t count' : ''}; for saved months the firms come from the dashboard’s own data, so they can differ a little from the saved number.</p>
     <section class="res-section"><div class="section-head"><h2>Competencies</h2><span class="rule"></span><span class="note">Rated each quarter · <a href="${AM_REVIEW_DOC}" target="_blank" rel="noopener">what each level means ↗</a></span></div>
       <div class="panel" id="amComps">${amCompsHtml(am, year)}</div></section>
     ${amRubricHtml(true)}`;
@@ -256,9 +278,9 @@ function amDrill(am, ym, key) {
   if (key === 'upsell') { csmWithEvents(() => amUpsellDrill(am, ym)); return; }
   const m = AM_METRICS.find((x) => x.key === key);
   const saved = amSaved(am, ym);
-  let sv = saved ? amSavedNote(am, ym, key, '', amFmt(m, saved.values[key])) : { sub: '', note: '', histX: new Set() };
+  let sv = saved ? amSavedNote(am, ym, key, '', amFmt(m, saved.values[key]) + (saved.adj[key] ? ` (${amFmt(m, saved.adj[key].value)} before the internal $1.00 change was taken out)` : "")) : { sub: '', note: '', histX: new Set() };
   const histOut = (name) => sv.histX.has(amNameKey(name));   // left out of the saved history: struck through, not counted
-  const svSub = (calcText) => (saved ? amSavedNote(am, ym, key, calcText, amFmt(m, saved.values[key])).sub : '');
+  const svSub = (calcText) => (saved ? amSavedNote(am, ym, key, calcText, amFmt(m, saved.values[key]) + (saved.adj[key] ? ` (${amFmt(m, saved.adj[key].value)} before the internal $1.00 change was taken out)` : "")).sub : '');
   const histTag = (name) => (sv.histX.has(amNameKey(name)) ? ' <span class="excl-tag" title="Left out of the saved history">Excluded in saved history</span>' : '');
   const head = `${am} — ${m.label}, ${amYmLabel(ym)}`;
   const excl = (id, name, area) => (overridesUnlocked ? `<td>${exclButton(id, name, area)}</td>` : '');
