@@ -62,15 +62,37 @@
     }
   }
 
-  // Holiday art on the left of the banner, mirroring Merlin on the right.
+  // Holiday art on the left of the banner, mirroring Merlin on the right: lifts on hover like Merlin,
+  // and a click makes it hop, throws a burst of sparkles and says happy holidays.
   const heroInner = document.querySelector('.hero-inner');
   if (heroInner && !document.querySelector('.hol-art')) {
-    const art = document.createElement('img');
+    const art = document.createElement('button');
+    art.type = 'button';
     art.className = 'hol-art';
-    art.src = 'assets/holiday-collage.webp';
-    art.alt = 'Happy holidays: a Christmas tree, a menorah, a kinara, gifts and a snow globe';
-    art.width = 640; art.height = 487;
+    art.title = 'Happy holidays! Click me';
+    art.innerHTML = '<img src="assets/holiday-collage.webp?v=2" width="640" height="479" alt="Happy holidays: a Christmas tree, a menorah, a kinara, gifts and a snow globe">';
     heroInner.prepend(art);
+    const BITS = ['✨', '⭐', '❄️', '🎁', '🕯️', '💫', '🎉', '❄️', '✨'];
+    const GREET = ['Happy holidays! ✨', 'Merry Christmas! 🎄', 'Happy Hanukkah! 🕎', 'Happy Kwanzaa! 🕯️', 'Happy New Year! 🎆'];
+    let n = 0;
+    art.addEventListener('click', () => {
+      art.classList.remove('hop'); void art.offsetWidth; art.classList.add('hop');
+      const burst = document.createElement('div');
+      burst.className = 'hol-burst';
+      burst.setAttribute('aria-hidden', 'true');
+      burst.innerHTML = Array.from({ length: still ? 8 : 18 }, (_, i) => {
+        const ang = (-160 + (i * 140) / 17) * Math.PI / 180, dist = 90 + (i % 4) * 30;
+        return `<span style="--x:${Math.round(Math.cos(ang) * dist)}px;--y:${Math.round(Math.sin(ang) * dist)}px;animation-delay:${(i % 5) * 0.03}s">${BITS[i % BITS.length]}</span>`;
+      }).join('');
+      art.appendChild(burst);
+      setTimeout(() => burst.remove(), 1300);
+      document.querySelector('.hol-bubble')?.remove();
+      const bub = document.createElement('div');
+      bub.className = 'hol-bubble';
+      bub.textContent = GREET[n++ % GREET.length];
+      art.appendChild(bub);
+      setTimeout(() => bub.remove(), 2200);
+    });
   }
 
   // Celebrate: 🎉 → 🎄 (the label stays).
