@@ -89,11 +89,11 @@ function doPost(e) {
 
 /* ---------- Partnerships tab ---------- */
 // Agency firms (Agency Firm or Agency Client Firm true) and affiliate firms (Partner Type = Affiliate),
-// with their referral partner. Managers and PARTNER_VIEWERS only (same list as js/partners.js).
+// with their referral partner. Any signed-in teammate can view it (Justin, 2026-12-04); closing an onboarding
+// as Onboarded by Third Party stays with managers and PARTNER_VIEWERS (same list as js/partners.js).
 var PARTNER_VIEWERS = ['kennedy@lawmatics.com'];
 
 function partners_(b, who) {
-  if (!who.manager && PARTNER_VIEWERS.indexOf(who.email) < 0) return { ok: false, error: 'Partnerships is for managers and the partnerships team.' };
   var cache = CacheService.getScriptCache();
   var hit = !b.force && cache.get('partners2');
   if (hit) return JSON.parse(hit);
