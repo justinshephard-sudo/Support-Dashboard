@@ -1578,3 +1578,8 @@ button.am-drill:hover{background:var(--surface-2);color:var(--lm-blue)}
 .holiday .live-badge:not(.err) .dot{animation:holLive 1.6s steps(1) infinite}
 @keyframes holLive{0%{background:#16c172;box-shadow:0 0 6px #16c172}50%{background:#ff3b3b;box-shadow:0 0 6px #ff3b3b}}
 @media (prefers-reduced-motion:reduce){.hol-bulb,.holiday .live-badge .dot{animation:none}}
+.holiday .hero{position:relative}
+.holiday .hero-inner{z-index:1}
+.hol-snow-hero i{background:#fff;animation-name:holSnowTall}
+:root[data-theme="dark"] .hol-snow-hero i{background:#fff}
+@keyframes holSnowTall{to{transform:translate(var(--drift),440px)}}

@@ -44,6 +44,18 @@
       return `<i style="left:${left}%;width:${size}px;height:${size}px;animation-duration:${dur}s;animation-delay:${delay}s;--drift:${drift}px"></i>`;
     }).join('');
     bar.prepend(snow);
+    // …and through the dark blue banner under it.
+    const hero = document.querySelector('.hero');
+    if (hero) {
+      const hs = document.createElement('div');
+      hs.className = 'hol-snow hol-snow-hero';
+      hs.setAttribute('aria-hidden', 'true');
+      hs.innerHTML = Array.from({ length: 55 }, (_, i) => {
+        const left = (i * 53 + 7) % 100, size = 3 + (i % 5), dur = 11 + (i % 7) * 1.8, delay = -((i * 2.3) % 20), drift = (i % 2 ? 1 : -1) * (14 + (i % 6) * 6);
+        return `<i style="left:${left}%;width:${size}px;height:${size}px;opacity:${0.35 + (i % 4) * 0.15};animation-duration:${dur}s;animation-delay:${delay}s;--drift:${drift}px"></i>`;
+      }).join('');
+      hero.prepend(hs);
+    }
   }
 
   // Celebrate: 🎉 → 🎄 (the label stays).
