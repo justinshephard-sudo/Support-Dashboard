@@ -1590,8 +1590,9 @@ button.am-drill:hover{background:var(--surface-2);color:var(--lm-blue)}
 .hol-burst{position:absolute;left:50%;top:40%;pointer-events:none}
 .hol-burst span{position:absolute;font-size:20px;opacity:0;animation:holBurst 1.1s ease-out forwards}
 @keyframes holBurst{0%{opacity:1;transform:translate(0,0) scale(.6)}70%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(1.15) rotate(25deg)}}
-.hol-bubble{position:absolute;left:50%;top:-34px;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#233043;font:700 13px var(--font);border-radius:999px;padding:6px 12px;box-shadow:0 8px 20px rgba(0,0,0,.25);animation:holBubble 2.2s ease forwards}
-@keyframes holBubble{0%{opacity:0;transform:translate(-50%,8px)}12%,80%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-6px)}}
+.hol-bubble{position:absolute;left:46%;top:2px;white-space:nowrap;z-index:3;background:#fff;color:#233043;font:700 13px var(--font);border-radius:999px;padding:6px 12px;box-shadow:0 8px 20px rgba(0,0,0,.25);animation:holBubble 2.2s ease forwards}
+@keyframes holBubble{0%{opacity:0;transform:translateX(-8px) scale(.9)}12%,80%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-6px)}}
+.hol-bubble::before{content:"";position:absolute;left:18px;bottom:-6px;border:6px solid transparent;border-bottom:0;border-top-color:#fff}
 @media (prefers-reduced-motion:reduce){.hol-art.hop{animation:none}.hol-burst span{animation-duration:.01s}}
 @media(max-width:1180px){.hol-art{width:180px}}
 @media(max-width:900px){.hol-art{display:none}}
