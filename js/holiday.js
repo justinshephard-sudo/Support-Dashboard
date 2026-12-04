@@ -30,9 +30,13 @@
     }
     lights.innerHTML = `<svg width="${w}" height="26" viewBox="0 0 ${w} 26"><path d="${wire}" class="hol-wire" fill="none"/>${bulbs}</svg>`;
   }
-  drawLights();
-  let t;
-  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(drawLights, 120); });
+  // Redraw whenever the bar's width changes, including when the page appears after sign-in
+  // (the dashboard starts hidden behind the sign-in screen, at zero width).
+  let t, lastW = -1;
+  const redraw = () => { const w = bar.clientWidth; if (w && w !== lastW) { lastW = w; drawLights(); } };
+  redraw();
+  if (window.ResizeObserver) new ResizeObserver(() => { clearTimeout(t); t = setTimeout(redraw, 80); }).observe(bar);
+  else window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(redraw, 120); });
 
   // Snow: a few slow flakes drifting through the bar only.
   if (!still) {
@@ -56,6 +60,17 @@
       }).join('');
       hero.prepend(hs);
     }
+  }
+
+  // Holiday art on the left of the banner, mirroring Merlin on the right.
+  const heroInner = document.querySelector('.hero-inner');
+  if (heroInner && !document.querySelector('.hol-art')) {
+    const art = document.createElement('img');
+    art.className = 'hol-art';
+    art.src = 'assets/holiday-collage.webp';
+    art.alt = 'Happy holidays: a Christmas tree, a menorah, a kinara, gifts and a snow globe';
+    art.width = 640; art.height = 487;
+    heroInner.prepend(art);
   }
 
   // Celebrate: 🎉 → 🎄 (the label stays).
