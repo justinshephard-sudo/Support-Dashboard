@@ -353,7 +353,7 @@ function setupResources() {
 
 // First open of the tab (a click, so Google's permission popup is allowed).
 function openResources() {
-  const view = document.querySelector('.res-switch-btn[aria-selected="true"]')?.dataset.resView || 'kb';
+  const view = document.querySelector('.res-switch-btn[aria-selected="true"]')?.dataset.resView || 'firm';
   setResourcesView(view);
 }
 

@@ -127,7 +127,7 @@ function renderRoundup() {
 }
 
 function setResourcesView(view, load = true) {
-  if (!['kb', 'roundup', 'loop', 'fr', 'bugs', 'firm'].includes(view)) view = 'kb';
+  if (!['kb', 'roundup', 'loop', 'fr', 'bugs', 'firm'].includes(view)) view = 'firm';
   document.querySelectorAll('.res-switch-btn').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.resView === view)));
   document.getElementById('resKB').hidden = view !== 'kb';
   document.getElementById('roundup').hidden = view !== 'roundup';
@@ -150,8 +150,7 @@ function setupRoundup() {
     const jump = e.target.closest('[data-jump]');
     if (jump) { e.preventDefault(); document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   });
-  let saved = 'kb';
-  try { saved = localStorage.getItem('cs-res-view') || 'kb'; } catch (e) { /* private mode */ }
-  // Restore the last view, but don't load until the person has signed in and opened Resources.
-  if (saved !== 'kb') setResourcesView(saved, false);
+  // Resources always opens on Firm Lookup (not the last view, not the Knowledge Base); nothing loads until
+  // the person has signed in and opened Resources.
+  setResourcesView('firm', false);
 }
