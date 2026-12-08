@@ -136,7 +136,7 @@ function installMrrTrigger() {
 }
 
 function writeCache_(cache, data, prefix) {
-  prefix = prefix || 'mrr_';
+  prefix = prefix || 'mrr2_';
   var packed = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(data))).getBytes());
   var parts = {};
   var n = Math.ceil(packed.length / CHUNK);
@@ -146,7 +146,7 @@ function writeCache_(cache, data, prefix) {
 }
 
 function readCache_(cache, prefix) {
-  prefix = prefix || 'mrr_';
+  prefix = prefix || 'mrr2_';
   try {
     var n = Number(cache.get(prefix + 'n') || 0);
     if (!n) return null;
@@ -244,12 +244,21 @@ var CATEGORY = {
   CANCEL_FROM_PAID: 'c', CANCEL_FROM_PAUSE: 'c', CANCEL_FROM_UNKNOWN: 'c',
 };
 
+// Internal $1.00 changes (Justin, 2026-12-01): 48 downgrades of exactly $1.00 in September 2026 came from
+// an internal change, not the customer. Every up/downgrade of exactly $1.00 is treated as ours: it's left
+// out of the change list here, and added back into each firm's monthly MRR history (internalAdjustments_),
+// so it never counts against a rep's growth, upsell, NRR or GRR.
+function isInternalAdj_(status, amt) {
+  return (status === 'DOWNGRADE' || status === 'UPGRADE') && Math.abs(Math.abs(amt) - 1) < 0.005;
+}
+
 function readEvents_(sh, src, cutoff) {
   var out = [];
   rows_(sh).forEach(function (r) {
     var status = String(r['Impact Sub status#']).trim().toUpperCase();
     var cat = CATEGORY[status];
     if (!cat) return;   // new business and blanks
+    if (isInternalAdj_(status, money_(r['MRR Impact']))) return;
     var company = String(r['Company#']).trim();
     if (EXCLUDED_FIRMS.test(company)) return;
     var changeYm = changeMonth_(r['Change Date#']);
@@ -534,7 +543,7 @@ function addMonths_(d, n) { var x = new Date(d); x.setMonth(x.getMonth() + n); r
 var MONTH_END_TAB = 'CSM Retention Months';
 var HISTORY_TAB = 'CSM Firm History';
 // Bump the version whenever buildCsm_'s shape changes, so an older cached copy is never served.
-var CSM_CACHE = 'csm11_';
+var CSM_CACHE = 'csm14_';
 var HEALTH = { good: 33, bad: 67 };      // churn score: lower is healthier — good under 33, bad 67+
 // Merlin AI Health: every firm paying for the AI credits add-on (Johnny's hourly snapshot lists
 // them), graded by how much of its credit allowance it used: AI credits used in the last 30 days
@@ -632,7 +641,64 @@ function readFirmHistory_(skip) {
       money_(r['Last Month MRR#']), money_(r['MRR Now#']), firmId_(r['Firm ID#']),
       String(r['Monthly MRR#'] || '').split('|').filter(String).map(Number)];
   });
+  // Put the internal $1.00 changes back: from the month of each one, the firm's MRR is what it would have been.
+  var adj = {};
+  try { adj = internalAdjustments_(); } catch (e) { console.error('internal $1 adjustments: ' + (e && e.message)); }
+  var r2 = function (v) { return Math.round(v * 100) / 100; };
+  // Drops of $1.00 or less (Justin, 2026-12-03): the same September 2026 change took 50¢–$1.00 off firms whose price
+  // had cents (e.g. $2,237.75 → $2,237.00), and other months have 1–25¢ rounding drops. None of these are the customer's,
+  // so in every month a firm's drop of $1.00 or less (to a price still above $0) is put back from that month on, and the
+  // feed's $1.00 for that firm and month isn't added a second time.
+  firms.forEach(function (f) {
+    f.small = {};
+    for (var k = 1; k < f[7].length; k++) {
+      var drop = r2(f[7][k - 1] - f[7][k]);
+      if (!(f[7][k] > 0 && drop > 0 && drop <= 1)) continue;
+      var ym = shift(f[2], k);
+      for (var j = k; j < f[7].length; j++) if (f[7][j] > 0) f[7][j] = r2(f[7][j] + drop);
+      if (f[4] > 0 && checkpoint >= ym) f[4] = r2(f[4] + drop);
+      if (f[5] > 0 && now >= ym) f[5] = r2(f[5] + drop);
+      f.small[ym] = 1;
+    }
+    (adj[f[6]] || []).forEach(function (a) {
+      if (f.small[a[0]]) return;
+      var ym = a[0], fix = -a[1];
+      f[7] = f[7].map(function (v, i) { return v > 0 && shift(f[2], i) >= ym ? r2(v + fix) : v; });
+      if (f[4] > 0 && checkpoint >= ym) f[4] = r2(f[4] + fix);
+      if (f[5] > 0 && now >= ym) f[5] = r2(f[5] + fix);
+    });
+  });
   return { now: now, checkpoint: checkpoint, cohort6: shift(checkpoint, -6), cohort13: shift(checkpoint, -13), first: first, firms: firms };
+}
+
+// The internal $1.00 changes per firm: { firmId: [[changeYm, amt], …] }, from the live feed and the archive
+// (they're from September 2026, after the one-time historical export). Cached 6 hours.
+function internalAdjustments_() {
+  var cache = CacheService.getScriptCache(), hit = cache.get('intadj1');
+  if (hit) return JSON.parse(hit);
+  var ss = SpreadsheetApp.openById(MRR_SHEET_ID), out = {}, seen = {};
+  [tab_(ss, GID.live), ss.getSheetByName(ARCHIVE_TAB)].filter(Boolean).forEach(function (sh) {
+    rows_(sh).forEach(function (r) {
+      var status = String(r['Impact Sub status#']).trim().toUpperCase(), amt = money_(r['MRR Impact']);
+      if (!isInternalAdj_(status, amt)) return;
+      var firm = firmId_(r['Customers.FirmID#']), ym = changeMonth_(r['Change Date#']);
+      if (!firm || !ym) return;
+      var k = [String(r['Subscription ID#']).trim(), status, ym, Math.round(amt * 100)].join('|');
+      if (seen[k]) return;
+      seen[k] = 1;
+      (out[firm] = out[firm] || []).push([ym, amt]);
+    });
+  });
+  try { cache.put('intadj1', JSON.stringify(out), 21600); } catch (e) { /* too big to cache: rebuilt next time */ }
+  return out;
+}
+
+// Editor check: the internal $1.00 changes found, per firm.
+function checkInternalAdjustments() {
+  CacheService.getScriptCache().remove('intadj1');
+  var a = internalAdjustments_();
+  var n = Object.keys(a).reduce(function (t, k) { return t + a[k].length; }, 0);
+  console.log(n + ' internal $1.00 changes on ' + Object.keys(a).length + ' firms: ' + JSON.stringify(a));
 }
 
 // Each firm's MRR at month-ends: the latest month (this month, refreshed hourly) vs. 6 and

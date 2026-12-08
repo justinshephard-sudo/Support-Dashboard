@@ -660,7 +660,7 @@ function mountServices() {
   const root = document.getElementById('services-root');
   if (!root || root.querySelector('iframe')) return;
   const frame = document.createElement('iframe');
-  frame.src = 'services/index.html?v=2612011212';
+  frame.src = 'services/index.html?v=1796766264';
   frame.title = 'Additional Services';
   frame.className = 'services-frame';
   root.appendChild(frame);

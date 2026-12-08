@@ -302,7 +302,7 @@ window.CS_DEMO = true;
     const ev = [];
     FIRMS.forEach((f) => {
       const rep = repOf(f);
-      if (f.signup >= dayOff(400)) ev.push([ymOf(f.signup), 'n', f.start, f.name, rep, f.owner, f.id, f.signup, f.signup, 0, 0, int(5, 300), 'Inbound', 0]);
+      // (new business isn't an MRR change event; the real feed leaves it out too)
       f.changes.forEach(([d, amt, cat, ai]) => { if (d >= dayOff(400)) ev.push([ymOf(d), cat, amt, f.name, rep, f.owner, f.id, d, f.signup, 0, 0, int(5, 300), '', ai]); });
     });
     const sched = live().filter((f) => f.score > 92).slice(0, 4).map((f) => [dayOff(-int(5, 40)), f.name, f.id, f.mrr, 0, f.owner, repOf(f), int(5, 200), f.signup]);

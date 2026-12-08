@@ -86,6 +86,7 @@ async function exclSave(body) {
   renderExclEntries();
   // CSM rebuilds now; Implementation's totals follow the ChurnZero sync a minute later.
   if (typeof loadCsm === 'function' && CSM.data) loadCsm(true);
+  if (typeof amAfterExclusion === 'function') amAfterExclusion();   // AM scorecard redraws once the CSM numbers are back
   return data;
 }
 

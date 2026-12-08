@@ -1077,6 +1077,12 @@ tr.sp-changed td{background:color-mix(in srgb,var(--st-warn) 10%,transparent)}
 .ob-done-tag{font-size:12.5px;font-weight:700;color:var(--st-good)}
 .drill.ob-confirm{width:min(460px,100%)}
 .ob-text{font-size:14.5px;color:var(--text-1);margin:6px 4px 16px;line-height:1.5}
+.ob-types{display:grid;gap:8px;margin:0 4px 16px}
+.ob-type{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border,rgba(127,127,127,.25));border-radius:10px;cursor:pointer}
+.ob-type:has(input:checked){border-color:rgba(12,163,90,.55);background:rgba(12,163,90,.08)}
+.ob-type input{margin-top:3px;accent-color:#0ca35a}
+.ob-type b{display:block;font-size:14px;color:var(--text-1)}
+.ob-type small{display:block;font-size:12.5px;color:var(--text-3);margin-top:2px}
 .ob-actions{display:flex;gap:8px;margin:0 4px 6px}
 .ob-actions .ob-done-btn{font-size:14px;padding:9px 16px}
 .ob-party{z-index:100000}
@@ -1459,6 +1465,8 @@ a.ra-ref:hover{color:var(--lm-blue)}
 .am-lvl{display:inline-block;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;margin-top:3px;background:var(--surface-2);color:var(--text-2)}
 .am-lvl.l5,.am-lvl.l4{background:rgba(12,163,90,.16);color:#0b8a4d}.am-lvl.l2,.am-lvl.l1{background:rgba(214,69,69,.12);color:#c03636}
 .am-diff{background:rgba(255,144,17,.14)}
+.am-adj{font-size:9px;font-weight:700;color:var(--text-3);margin-left:2px}
+.am-table td small.am-calc{display:block;font-weight:500;border-radius:4px;padding:0 3px;margin:1px auto 2px;width:max-content}
 .am-check{margin-top:18px}
 .am-rubric table{font-size:13px;margin-top:8px}
 .am-comps .am-cname{white-space:normal;min-width:220px;font-weight:600;color:var(--text-1)}
@@ -2107,3 +2115,101 @@ body.au-open{overflow:hidden}
 .csma-table td.csma-why{min-width:240px;max-width:360px}
 .csma-table td:has(> .csma-acct){min-width:170px}
 .csma-pager{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:8px 0 2px;font-size:12.5px;color:var(--text-2)}
+/* Renewal prep (js/renewal-prep.js) — builds on the Call prep pop-up styles */
+.rp-risk{display:inline-block;vertical-align:middle;margin-left:8px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;border-radius:999px;padding:3px 10px}
+.rp-risk.rp-low{background:color-mix(in srgb,var(--st-good,#1a7f43) 18%,transparent);color:var(--st-good,#1a7f43)}
+.rp-risk.rp-medium{background:color-mix(in srgb,var(--st-warn) 20%,transparent);color:var(--st-warn)}
+.rp-risk.rp-high{background:color-mix(in srgb,var(--st-critical) 18%,transparent);color:var(--st-critical)}
+.rp-why{margin:4px 0 0;font-size:13.5px;opacity:.85}
+.rp-flags{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0;font-size:13px;font-weight:700}
+.rp-facts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px;margin:14px 0}
+.rp-mrr,.rp-stats .rp-stat{background:var(--surface-2);border-radius:14px;padding:12px 14px}
+.rp-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rp-stat span{display:block;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3)}
+.rp-stat b{display:block;font-size:20px;color:var(--text-1);font-variant-numeric:tabular-nums;margin-top:2px}
+.rp-stat small{display:block;font-size:12px;color:var(--text-2);margin-top:2px}
+.rp-stat em{font-style:normal;font-weight:700}
+.rp-trend{display:flex;align-items:flex-end;gap:3px;height:56px;margin-top:10px}
+.rp-trend span{flex:1;background:color-mix(in srgb,var(--lm-blue) 35%,transparent);border-radius:3px 3px 0 0;min-height:4px}
+.rp-trend span.is-now{background:var(--lm-blue)}
+.rp-trend-axis{display:flex;justify-content:space-between;color:var(--text-3)}
+.rp-obj{margin-top:12px}
+.rp-obj dl{margin:0;display:grid;gap:8px}
+.rp-obj dt{font-weight:700;color:var(--text-1);font-size:13.5px}
+.rp-obj dd{margin:2px 0 0;font-size:13.5px;color:var(--text-2)}
+.rp-more{margin-top:12px}
+.rp-more h5{margin:10px 0 4px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3)}
+.rp-more ul{margin:0;padding-left:18px;font-size:13px}
+.rp-more small{color:var(--text-3)}
+@media (max-width:760px){.rp-facts{grid-template-columns:1fr}.rp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Merlin outreach email (js/merlin-outreach.js) */
+.drill.mo{max-width:720px}
+.mo-field{display:block;margin:0 0 14px}
+.mo-lbl{display:block;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3);margin-bottom:6px}
+.mo-field input[type=text],.mo-field textarea{width:100%;box-sizing:border-box;font:500 14px/1.5 var(--font);color:var(--text-1);background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.mo-field textarea{resize:vertical;min-height:240px}
+.mo-to{display:grid;gap:6px;max-height:180px;overflow:auto}
+.mo-contact{display:flex;align-items:flex-start;gap:10px;background:var(--surface-2);border-radius:10px;padding:8px 10px;cursor:pointer;font-size:13.5px}
+.mo-contact small{display:block;color:var(--text-3);font-size:12px}
+.mo-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.mo-msg{font-size:13px;font-weight:600;color:var(--text-2)}
+.mo-msg.err{color:var(--st-critical)}
+.mo-send{font:700 14px var(--font);color:#fff;background:linear-gradient(90deg,#068bff,#00cfdc);border:none;border-radius:999px;padding:9px 22px;cursor:pointer}
+.mo-send:disabled{opacity:.7;cursor:default}
+.mo-send:focus-visible{outline:2px solid var(--lm-blue);outline-offset:2px}
+button.am-drill{font:inherit;background:none;border:0;padding:1px 4px;margin:-1px -4px;border-radius:6px;cursor:pointer;text-decoration:underline dotted var(--text-3);text-underline-offset:3px}
+button.am-drill:hover{background:var(--surface-2);color:var(--lm-blue)}
+/* AM scorecards ▸ all reps: bigger cards with their own period picker */
+.am-grid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.am-card{padding:18px 18px 16px;gap:8px;min-height:190px}
+.am-card .sc-rep-head{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%}
+.am-card:focus-visible{outline:2px solid var(--lm-blue);outline-offset:2px}
+.am-period{font:600 12px var(--font);color:var(--text-1);background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:4px 8px;max-width:150px;cursor:pointer}
+.am-card-parts{display:flex;gap:10px;flex-wrap:wrap;margin-top:2px}
+.am-card-parts>span{display:flex;flex-direction:column;align-items:center;gap:3px}
+.am-card-parts small{font-size:11px;color:var(--text-3)}
+
+/* ===== Holiday top bar (js/holiday.js, December only) ===== */
+.holiday .topbar{overflow:visible}
+.holiday .topbar-inner{position:relative;z-index:1}
+.hol-lights{position:absolute;left:0;right:0;bottom:-15px;height:26px;pointer-events:none;z-index:2;overflow:hidden}
+.hol-lights svg{display:block}
+.hol-wire{stroke:#2f5f3a;stroke-width:1.6}
+:root[data-theme="dark"] .hol-wire{stroke:#6fae7c}
+.hol-bulb ellipse{filter:drop-shadow(0 0 4px var(--c))}
+.hol-bulb{animation:holTwinkle 2.4s ease-in-out infinite}
+@keyframes holTwinkle{0%,100%{opacity:1}50%{opacity:.35}}
+.hol-snow{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.hol-snow i{position:absolute;top:-8px;border-radius:50%;background:#b9d4ee;opacity:.75;animation:holSnow linear infinite}
+:root[data-theme="dark"] .hol-snow i{background:#fff;opacity:.55}
+@keyframes holSnow{to{transform:translate(var(--drift),90px)}}
+/* Santa hat on the signed-in avatar */
+.holiday .user-chip{overflow:visible}
+.holiday .user-chip .av{position:relative}
+.holiday .user-chip .av::before{content:"";position:absolute;left:-5px;top:-11px;width:24px;height:16px;transform:rotate(-18deg);
+  background:linear-gradient(#d62b2b,#b71c1c);clip-path:polygon(0 100%,100% 100%,62% 0);border-radius:2px}
+.holiday .user-chip .av::after{content:"";position:absolute;left:-7px;top:1px;width:24px;height:6px;border-radius:4px;background:#fff;transform:rotate(-18deg);box-shadow:15px -14px 0 -1px #fff}
+/* Candy-cane Celebrate */
+.holiday .celebrate-btn{background:repeating-linear-gradient(-45deg,#d62b2b 0 10px,#e8423f 10px 20px);box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)}
+/* Live dot blinks red and green */
+.holiday .live-badge:not(.err) .dot{animation:holLive 1.6s steps(1) infinite}
+@keyframes holLive{0%{background:#16c172;box-shadow:0 0 6px #16c172}50%{background:#ff3b3b;box-shadow:0 0 6px #ff3b3b}}
+@media (prefers-reduced-motion:reduce){.hol-bulb,.holiday .live-badge .dot{animation:none}}
+.holiday .hero{position:relative}
+.holiday .hero-inner{z-index:1}
+.hol-snow-hero i{background:#fff;animation-name:holSnowTall}
+:root[data-theme="dark"] .hol-snow-hero i{background:#fff}
+@keyframes holSnowTall{to{transform:translate(var(--drift),440px)}}
+.hol-art{position:absolute;left:0;bottom:30px;width:250px;padding:0;border:none;background:none;cursor:pointer;z-index:2;filter:drop-shadow(0 12px 18px rgba(0,0,0,.35));transition:transform .2s}
+.hol-art img{display:block;width:100%;height:auto}
+.hol-art:hover{transform:translateY(-4px) rotate(-3deg)}
+.hol-art.hop{animation:merlinHop .45s ease}
+.hol-burst{position:absolute;left:50%;top:40%;pointer-events:none}
+.hol-burst span{position:absolute;font-size:20px;opacity:0;animation:holBurst 1.1s ease-out forwards}
+@keyframes holBurst{0%{opacity:1;transform:translate(0,0) scale(.6)}70%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(1.15) rotate(25deg)}}
+.hol-bubble{position:absolute;left:46%;top:2px;white-space:nowrap;z-index:3;background:#fff;color:#233043;font:700 13px var(--font);border-radius:999px;padding:6px 12px;box-shadow:0 8px 20px rgba(0,0,0,.25);animation:holBubble 2.2s ease forwards}
+@keyframes holBubble{0%{opacity:0;transform:translateX(-8px) scale(.9)}12%,80%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-6px)}}
+.hol-bubble::before{content:"";position:absolute;left:18px;bottom:-6px;border:6px solid transparent;border-bottom:0;border-top-color:#fff}
+@media (prefers-reduced-motion:reduce){.hol-art.hop{animation:none}.hol-burst span{animation-duration:.01s}}
+@media(max-width:1180px){.hol-art{width:180px}}
+@media(max-width:900px){.hol-art{display:none}}

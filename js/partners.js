@@ -1,7 +1,7 @@
 /* ==========================================================================
-   Partnerships — a tab only managers (Dashboard Config) and PARTNER_VIEWERS see.
-   Data: live from ChurnZero through the call-prep backend ("partners" action), which checks the
-   viewer against the same list. Cached there for 30 minutes.
+   Partnerships — everyone signed in sees it (Justin, 2026-12-04). Closing an onboarding as Onboarded by
+   Third Party stays with managers (Dashboard Config) and PARTNER_VIEWERS.
+   Data: live from ChurnZero through the call-prep backend ("partners" action). Cached there for 30 minutes.
      Agency    = Agency Firm or Agency Client Firm is true
      Affiliate = Partner Type is Affiliate
    Grouped by the account's Referral Partner; when that's blank, the firm's parent account in
@@ -20,9 +20,12 @@ const PT_EXCLUDE = /\bselna\b/i;
 const PT_THIRD_PARTY = 'Onboarded by Third Party';
 // New agency-client firms whose onboarding is still open can be closed as onboarded by their agency.
 const ptCanClose = (f) => f.agencyClient && f.active && f.czId && ['', 'Pre-Kickoff', 'Open'].includes(f.onboarding) && f.start >= ptDaysAgo(30);
-const ptCloseBtn = (f) => (ptCanClose(f) ? `<button type="button" class="cp-btn pt-close" data-pt-close="${esc(f.czId)}" title="Set Onboarding Status to ${PT_THIRD_PARTY}">Close</button>` : '');
+const ptCloseBtn = (f) => (ptCanClose(f) && canClosePartners() ? `<button type="button" class="cp-btn pt-close" data-pt-close="${esc(f.czId)}" title="Set Onboarding Status to ${PT_THIRD_PARTY}">Close</button>` : '');
 
 function canSeePartners() {
+  return !!(typeof AUTH !== 'undefined' && AUTH.email);
+}
+function canClosePartners() {
   return isManager() || PARTNER_VIEWERS.includes(String(AUTH.email || '').toLowerCase());
 }
 
