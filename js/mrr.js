@@ -245,7 +245,9 @@ function mrrPeriod() {
     case 'month': { const m = MRR.monthYm; return { label: mrrYmLabel(m), start: m + '-01', end: mrrAddYm(m, 1) + '-01' }; }
     case 'thisMonth': return { label: mrrYmLabel(cur), start: cur + '-01', end: mrrAddYm(cur, 1) + '-01' };
     case 'nextMonth': { const n = mrrAddYm(cur, 1); return { label: mrrYmLabel(n), start: n + '-01', end: mrrAddYm(n, 1) + '-01' }; }
-    case 'ytd': return { label: `${today.slice(0, 4)} year to date`, start: today.slice(0, 4) + '-01-01', end: mrrAddDays(today, 1) };
+    // Year to date = full months only: Jan 1 to the end of last month (Justin, 2026-12-08).
+    case 'ytd': return cur.endsWith('-01') ? { label: `${cur.slice(0, 4)} year to date (no full months yet)`, start: cur + '-01', end: cur + '-01' }
+      : { label: `${cur.slice(0, 4)} year to date (through ${mrrYmLabel(mrrAddYm(cur, -1))})`, start: cur.slice(0, 4) + '-01-01', end: cur + '-01' };
     default: return { label: 'the next 120 days', start: today, end: mrrAddDays(today, 120) };
   }
 }
