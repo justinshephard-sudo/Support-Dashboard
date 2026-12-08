@@ -170,21 +170,29 @@ function amPeriodOptions(ms) {
   const qs = [...new Set(yms.map((ym) => `${ym.slice(0, 4)}-Q${Math.ceil(+ym.slice(5) / 3)}`))];
   const ys = [...new Set(yms.map((ym) => ym.slice(0, 4)))];
   const thisYear = String(new Date().getFullYear());
-  return [['Quick', [['latest', 'Latest full month'], ...(ys.includes(thisYear) ? [['ytd', `Year to date (${thisYear}, full months)`]] : [])]],
+  return [['Quick', [['latest', 'Latest full month'], ...(ys.includes(thisYear) ? [['ytd', `Year to date (${thisYear})`]] : [])]],
     ['Quarters', qs.map((q) => ['q:' + q, q.replace(/(\d{4})-(Q\d)/, '$2 $1')])],
     ['Years', ys.map((y) => ['y:' + y, y])],
     ['Months', yms.map((ym) => ['m:' + ym, amYmLabel(ym)])]];
 }
-// The months a period covers. Only full months count; the current (partial) month counts only when picked on its own.
+// The months a period covers. Quarters and years use full months; YTD includes the current month, except for
+// NRR and GRR, which count full months only (Justin, 2026-12-08: see amYtdRow).
 function amPeriodRows(ms, key) {
   const full = ms.filter((m) => m.source !== 'partial');
   const thisYear = String(new Date().getFullYear());
   if (key === 'latest') { const l = full.find((m) => m.total != null) || ms[0]; return l ? [l] : []; }
-  if (key === 'ytd') return full.filter((m) => m.ym.startsWith(thisYear));
+  if (key === 'ytd') return ms.filter((m) => m.ym.startsWith(thisYear)).map((m) => (m.source === 'partial' ? amYtdRow(m) : m));
   if (key.startsWith('m:')) return ms.filter((m) => m.ym === key.slice(2));
   if (key.startsWith('q:')) { const [y, q] = key.slice(2).split('-Q'); return full.filter((m) => m.ym.startsWith(y) && Math.ceil(+m.ym.slice(5) / 3) === +q); }
   if (key.startsWith('y:')) return full.filter((m) => m.ym.startsWith(key.slice(2)));
   return [];
+}
+// The current month inside YTD: NRR and GRR left out (they only make sense on full months), total from the rest.
+function amYtdRow(m) {
+  const scores = Object.assign({}, m.scores);
+  AM_METRICS.forEach((x) => { if (/^(nrr|grr)/.test(x.key)) scores[x.key] = null; });
+  const present = AM_METRICS.map((x) => scores[x.key]).filter((v) => v != null);
+  return Object.assign({}, m, { scores, total: present.length ? present.reduce((a, b) => a + b, 0) / present.length : null });
 }
 function amCardInner(am) {
   const ms = amMonths(am);
