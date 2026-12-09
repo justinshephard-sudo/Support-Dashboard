@@ -44,12 +44,56 @@ async function amLoad(force) {
       CSM.data && !force ? null : loadCsm(!!force),
       ensureTabData('impl'),
     ]);
-    AMS.hist = h.rows || [];
-    AMS.exclusions = h.exclusions || [];
+    AMS.histSets = { current: { rows: h.rows || [], ex: h.exclusions || [] },
+      corrected: h.rowsCorrected ? { rows: h.rowsCorrected, ex: h.exclusionsCorrected || [] } : null };
+    amUseHist(AM_HIST_MODE);
     AMS.comps = h.comps || [];
   })();
   try { await AMS.loading; } catch (e) { AMS.loading = null; throw e; }
   return AMS.loading;
+}
+
+/* ---- current vs corrected history (2026-12-08) ----
+   am-history.js carries two versions of the saved history: AM_HISTORY (what the dashboard has shown so far) and
+   AM_HISTORY_CORRECTED. In the corrected one, the old scorecard's January–April 2026 tabs, which were labeled by the
+   month the commission was paid, sit under the month they measure, re-measured at that month's end. Managers can
+   switch between the two to spot-check; changed cells show the current value as "was …". Once checked, set
+   AM_HIST_DEFAULT to 'corrected' (and later fold AM_HISTORY_CORRECTED into AM_HISTORY). */
+const AM_HIST_DEFAULT = 'current';
+const AM_HIST_KEY = 'cs-am-hist';
+let AM_HIST_MODE = AM_HIST_DEFAULT;
+try { const v = localStorage.getItem(AM_HIST_KEY); if (v === 'current' || v === 'corrected') AM_HIST_MODE = v; } catch (e) { /* private mode */ }
+// In the corrected history these are blank and come from the dashboard's own calculation: April 2026 NRR/GRR were
+// never calculated by the old scorecard, and May 2026's saved onboarding days repeated April's.
+const AM_HIST_FROM_CALC = { '2026-04': ['nrr3', 'grr3', 'nrr6', 'grr6', 'nrr13', 'grr13'], '2026-05': ['onb'] };
+function amUseHist(mode) {
+  const sets = AMS.histSets || {};
+  // The preview is for managers only; everyone else always sees the default.
+  const want = isManager() ? mode : AM_HIST_DEFAULT;
+  AM_HIST_MODE = want === 'corrected' && sets.corrected ? 'corrected' : 'current';
+  const set = sets[AM_HIST_MODE] || { rows: [], ex: [] };
+  AMS.hist = set.rows;
+  AMS.exclusions = set.ex;
+}
+function amHistSwitchHtml() {
+  if (!isManager() || !AMS.histSets || !AMS.histSets.corrected) return '';
+  const b = (mode, label) => `<button type="button" class="res-switch-btn" data-am-hist="${mode}" aria-selected="${AM_HIST_MODE === mode}">${label}</button>`;
+  return `<div class="am-hist-switch"><span class="am-sub">Saved history:</span><span class="res-switch">${b('current', 'Current')}${b('corrected', 'Corrected (preview)')}</span>
+    ${AM_HIST_MODE === 'corrected' ? '<span class="am-sub">Changed cells show the current value as “was …”. Jan–Apr 2026 NRR/GRR moved to the month they measure; Apr 2026 NRR/GRR and May 2026 onboarding come from the dashboard.</span>' : ''}</div>`;
+}
+// The current version of a row, for the "was" values shown in the corrected preview.
+function amWas(r, v, s, total) {
+  if (AM_HIST_MODE !== 'corrected') return null;
+  const cur = ((AMS.histSets && AMS.histSets.current.rows) || []).find((x) => x[0] === r[0] && x[1] === r[1]);
+  const was = {};
+  AM_METRICS.forEach((m, i) => {
+    const ov = cur ? cur[2 + i * 2] : null, os = cur ? cur[3 + i * 2] : null;
+    const same = (ov == null && v[m.key] == null) || (ov != null && v[m.key] != null && Math.abs(ov - v[m.key]) < 1e-6);
+    if (!same || (os ?? null) !== (s[m.key] ?? null)) was[m.key] = { value: ov, score: os };
+  });
+  const ot = cur ? cur[18] : null;
+  if ((ot == null) !== (total == null) || (ot != null && total != null && Math.abs(ot - total) > 1e-6)) was.total = ot;
+  return Object.keys(was).length ? was : null;
 }
 
 // History row → { ym, am, values, scores, total, upsell, source, adj }
@@ -61,6 +105,13 @@ function amFromHistory(r) {
   const v = {}, s = {}, adj = {};
   AM_METRICS.forEach((m, i) => { v[m.key] = r[2 + i * 2]; s[m.key] = r[3 + i * 2]; });
   let total = r[18];
+  const fromCalc = AM_HIST_MODE === 'corrected' ? AM_HIST_FROM_CALC[r[0]] : null;
+  if (fromCalc) {
+    const c = amCalc(r[1], r[0]);
+    fromCalc.forEach((key) => { v[key] = c.values[key]; s[key] = c.scores[key]; });
+    const present = AM_METRICS.map((m) => s[m.key]).filter((x) => x != null);
+    total = present.length ? present.reduce((a2, b2) => a2 + b2, 0) / present.length : null;
+  }
   if (r[0] >= AM_INTERNAL_FROM) {
     [3, 6, 13].forEach((w) => {
       const g = v['grr' + w];
@@ -78,7 +129,7 @@ function amFromHistory(r) {
       total = present.length ? present.reduce((a2, b2) => a2 + b2, 0) / present.length : null;
     }
   }
-  return { ym: r[0], am: r[1], values: v, scores: s, total, upsell: r[19], source: 'history', adj, savedTotal: r[18] };
+  return { ym: r[0], am: r[1], values: v, scores: s, total, upsell: r[19], source: 'history', adj, savedTotal: r[18], was: amWas(r, v, s, total) };
 }
 
 // Implementation events for one AM and month; excluded firms (synced, or excluded on the page just now) are flagged.
@@ -156,7 +207,7 @@ function renderAmList() {
   const body = document.getElementById('scBody');
   if (!AMS.hist) { body.innerHTML = '<div class="res-loading">Loading the AM scorecards…</div>'; amLoad().then(() => SC_TAB === 'am' && !AMS.current && renderAmList()).catch((e) => { body.innerHTML = `<div class="error-banner">Couldn’t load: ${esc(e.message)}</div>`; }); return; }
   const cards = amNames().map((am) => `<div class="sc-rep am-rep am-card" data-am="${esc(am)}" role="button" tabindex="0" aria-label="Open ${esc(am)}’s scorecard">${amCardInner(am)}</div>`).join('');
-  body.innerHTML = `<div class="sc-grid am-grid">${cards}</div>${amCheckHtml()}${amRubricHtml()}`;
+  body.innerHTML = `${amHistSwitchHtml()}<div class="sc-grid am-grid">${cards}</div>${amCheckHtml()}${amRubricHtml()}`;
 }
 
 /* ---- the all-reps cards: each card has its own period (latest month, a month, a quarter, YTD or a year) ---- */
@@ -234,13 +285,14 @@ function renderAmCard(am) {
     const lvl = scLevel(m.total);
     const c = m.source === 'history' ? amCalc(am, m.ym, true) : null;
     return `<tr class="${m.source}"><td class="txt">${esc(amYmLabel(m.ym))}${m.source === 'partial' ? ' <small>to date</small>' : m.source === 'calc' ? ' <small>calculated</small>' : ''}</td>
-      ${AM_METRICS.map((x) => `<td><button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="${x.key}" title="${m.source === 'history' ? 'See the firms the dashboard finds for this saved number' : 'See the firms behind this number'}">${amFmt(x, m.values[x.key])}${m.adj && m.adj[x.key] ? `<sup class="am-adj" title="Internal $1.00 change taken out. Saved: ${amFmt(x, m.adj[x.key].value)}, score ${m.adj[x.key].score}">$1</sup>` : ''}</button>${c ? calcOf(m, amFmt(x, c.values[x.key]), (m.scores[x.key] ?? null) !== (c.scores[x.key] ?? null)) : ''}${amChip(m.scores[x.key])}</td>`).join('')}
-      <td><b class="am-total"${m.adj && Object.keys(m.adj).length ? ` title="Saved total ${m.savedTotal == null ? '–' : m.savedTotal.toFixed(2)} before the internal $1.00 changes were taken out"` : ''}>${m.total == null ? '–' : m.total.toFixed(2)}</b>${c ? calcOf(m, c.total == null ? '–' : c.total.toFixed(2), false) : ''}${lvl ? `<span class="am-lvl l${lvl[0]}">${lvl[0]}</span>` : ''}</td>
+      ${AM_METRICS.map((x) => `<td><button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="${x.key}" title="${m.source === 'history' ? 'See the firms the dashboard finds for this saved number' : 'See the firms behind this number'}">${amFmt(x, m.values[x.key])}${m.adj && m.adj[x.key] ? `<sup class="am-adj" title="Internal $1.00 change taken out. Saved: ${amFmt(x, m.adj[x.key].value)}, score ${m.adj[x.key].score}">$1</sup>` : ''}</button>${m.was && m.was[x.key] ? `<small class="am-was" title="Value and score in the current saved history">was ${amFmt(x, m.was[x.key].value)} · ${m.was[x.key].score == null ? '–' : Math.round(m.was[x.key].score)}</small>` : ''}${c ? calcOf(m, amFmt(x, c.values[x.key]), (m.scores[x.key] ?? null) !== (c.scores[x.key] ?? null)) : ''}${amChip(m.scores[x.key])}</td>`).join('')}
+      <td>${m.was && 'total' in m.was ? `<small class="am-was" title="Total in the current saved history">was ${m.was.total == null ? '–' : m.was.total.toFixed(2)}</small>` : ''}<b class="am-total"${m.adj && Object.keys(m.adj).length ? ` title="Saved total ${m.savedTotal == null ? '–' : m.savedTotal.toFixed(2)} before the internal $1.00 changes were taken out"` : ''}>${m.total == null ? '–' : m.total.toFixed(2)}</b>${c ? calcOf(m, c.total == null ? '–' : c.total.toFixed(2), false) : ''}${lvl ? `<span class="am-lvl l${lvl[0]}">${lvl[0]}</span>` : ''}</td>
       <td>${m.upsell == null ? '–' : `<button type="button" class="am-v am-drill" data-ym="${m.ym}" data-k="upsell" title="See the upgrades behind this number">${fmtMoney(m.upsell)}</button>`}${c ? calcOf(m, c.upsell == null ? '–' : fmtMoney(c.upsell), false) : ''}</td></tr>`;
   }).join('');
   const year = String(new Date().getFullYear());
   const lv = amAnnualLevel(am, year);
   document.getElementById('scBody').innerHTML = `
+    ${amHistSwitchHtml()}
     ${amLevelHtml(lv, year)}
     <div class="am-chart-wrap"><canvas id="amChart" height="90"></canvas></div>
     <div class="table-wrap am-table-wrap"><table class="am-table"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
@@ -527,6 +579,13 @@ function setupAmScorecards() {
     amCompSave(t.dataset.q, t.dataset.comp, 'note', t.value);
   });
   body.addEventListener('click', (e) => {
+    const hs = e.target.closest('[data-am-hist]');
+    if (hs) {
+      amUseHist(hs.dataset.amHist);
+      try { localStorage.setItem(AM_HIST_KEY, AM_HIST_MODE); } catch (err) { /* private mode */ }
+      if (AMS.current) renderAmCard(AMS.current); else renderAmList();
+      return;
+    }
     const dr = e.target.closest('.am-drill');
     if (dr && AMS.current) { amDrill(AMS.current, dr.dataset.ym, dr.dataset.k); return; }
     const nb = e.target.closest('.am-qnote');

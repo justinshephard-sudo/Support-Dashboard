@@ -53,7 +53,11 @@ function doPost(e) {
     if (b.action === 'addRep') return json_(addRep_(b, who.email));
     // Account Manager scorecards: the saved history (am-history.js, git-ignored). New months are calculated on the page.
     if (b.action === 'amHistory') return json_({ ok: true, rows: typeof AM_HISTORY === 'undefined' ? [] : AM_HISTORY,
-      exclusions: typeof AM_HISTORY_EXCLUSIONS === 'undefined' ? [] : AM_HISTORY_EXCLUSIONS, comps: amComps_() });
+      exclusions: typeof AM_HISTORY_EXCLUSIONS === 'undefined' ? [] : AM_HISTORY_EXCLUSIONS,
+      // The corrected history (2026-12-08), shown on the page as a manager preview until it's made the default.
+      rowsCorrected: typeof AM_HISTORY_CORRECTED === 'undefined' ? null : AM_HISTORY_CORRECTED,
+      exclusionsCorrected: typeof AM_HISTORY_EXCLUSIONS_CORRECTED === 'undefined' ? null : AM_HISTORY_EXCLUSIONS_CORRECTED,
+      comps: amComps_() });
     if (b.action === 'amCompSet') return json_(amCompSet_(b, who.email));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) {
