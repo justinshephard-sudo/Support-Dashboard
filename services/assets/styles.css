@@ -142,6 +142,12 @@ textarea { resize: vertical; min-height: 72px; }
 .card { text-align: left; font: inherit; color: var(--slate); background: var(--white); border: 1px solid transparent; border-radius: 10px; padding: 12px 14px; display: grid; gap: 7px; cursor: pointer; width: 100%; box-shadow: var(--shadow-sm); transition: box-shadow .15s, border-color .15s, transform .15s; }
 .card:hover { border-color: var(--lm-blue); box-shadow: var(--shadow); }
 @media (prefers-reduced-motion: no-preference) { .card:hover { transform: translateY(-1px); } }
+.card.dragging { opacity: .45; }
+.card.saving { opacity: .6; cursor: progress; }
+.column.drop { outline: 2px dashed var(--blue); outline-offset: -2px; background: var(--blue-soft); }
+.move-msg { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 19; background: var(--white); color: var(--navy-800); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 10px 16px; font-size: 14px; font-weight: 500; max-width: calc(100% - 32px); }
+.move-msg[hidden] { display: none; }
+.move-msg .linkbtn { margin-left: 8px; }
 .card .firm { font-weight: 700; color: var(--navy-800); line-height: 1.25; overflow-wrap: anywhere; }
 .card .sub { font-size: 13px; color: var(--slate); overflow-wrap: anywhere; }
 .card .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

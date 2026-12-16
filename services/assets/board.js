@@ -135,7 +135,7 @@
     const when = r.section === sections()[0]
       ? (r.validUntil ? "Valid until " + shortDate(r.validUntil) : "")
       : isClosed(r.section) ? (r.closeReason || (r.section === closedSections()[0] ? "Closed" : "Did not move forward")) : (r.dueOn ? "Due " + shortDate(r.dueOn) : "No target date");
-    return `<button type="button" class="card" data-gid="${esc(r.gid)}">
+    return `<div role="button" tabindex="0" class="card${moving.has(r.gid) ? " saving" : ""}" draggable="${!moving.has(r.gid)}" data-gid="${esc(r.gid)}">
       <div class="firm">${esc(firm)}</div>
       <div class="sub">${esc(r.services.join(", ") || "—")}</div>
       <div class="row"><span class="amt">${r.paymentStatus === "Waived" ? "Waived" : money(r.total)}</span><span class="sub">${esc(when)}</span></div>
@@ -143,7 +143,78 @@
         <div class="badges">${flags.map(([k, t]) => `<span class="pill ${k}">${esc(t)}</span>`).join("")}</div>
         ${r.assignee ? `<span class="avatar sm" title="${esc(r.assignee.name)}">${esc(IS.initials(r.assignee.name))}</span>` : ""}
       </div>
-    </button>`;
+    </div>`;
+  }
+
+  // ───────────── drag a card to another stage ─────────────
+  const moving = new Set(); // gids being saved
+  let dragGid = null;
+  let moveTimer = null;
+  const firmOf = (r) => r.name.replace(/\s+–\s+Services request$/, "");
+  function moveMsg(html, undo) {
+    let el = $("moveMsg");
+    if (!el) { el = document.createElement("div"); el.id = "moveMsg"; el.className = "move-msg"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+    clearTimeout(moveTimer);
+    el.innerHTML = `<span>${html}</span>` + (undo ? ' <button type="button" class="linkbtn">Undo</button>' : "");
+    el.hidden = false;
+    if (undo) el.querySelector("button").addEventListener("click", () => { el.hidden = true; undo(); });
+    moveTimer = setTimeout(() => { el.hidden = true; }, 10000);
+  }
+  // Shows the move right away, then saves it to Asana; puts the card back if the save fails.
+  async function moveCard(gid, to, isUndo) {
+    const r = B.data.find((x) => x.gid === gid);
+    if (!r || r.section === to || moving.has(gid)) return;
+    const from = r.section;
+    // Signing off needs a close reason: open the card with the stage already picked instead of saving.
+    if (to === closedSections()[0] && !r.closeReason) {
+      await openDrawer(gid);
+      if (B.current && B.current.gid === gid) {
+        $("e_section").value = to; $("eSave").disabled = false;
+        $("eToast").textContent = "Pick a close reason, then save.";
+        $("e_closeReason").focus();
+      }
+      return;
+    }
+    moving.add(gid); r.section = to; render();
+    moveMsg(`Moving ${esc(firmOf(r))} to ${esc(to)}…`);
+    try {
+      const res = await IS.api("updateRequest", { gid, changes: { section: to } });
+      moving.delete(gid); replace(res.request);
+      const unpaid = from === sections()[0] && !isClosed(to) && !["Paid", "Waived"].includes(res.request.paymentStatus);
+      moveMsg(`${isUndo ? "Moved back to" : "Moved to"} ${esc(to)}.${unpaid ? " It isn't marked Paid yet." : ""}`, isUndo ? null : () => moveCard(gid, from, true));
+    } catch (err) {
+      moving.delete(gid);
+      const cur = B.data.find((x) => x.gid === gid); if (cur) cur.section = from;
+      render();
+      moveMsg(`<span class="err">Not moved: ${esc(err.message)}</span>`);
+    }
+  }
+  function wireDrag() {
+    const board = $("board");
+    const clear = () => board.querySelectorAll(".drop, .dragging").forEach((el) => el.classList.remove("drop", "dragging"));
+    board.addEventListener("dragstart", (e) => {
+      const c = e.target.closest && e.target.closest(".card[data-gid]");
+      if (!c || moving.has(c.dataset.gid)) return;
+      dragGid = c.dataset.gid;
+      e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragGid);
+      c.classList.add("dragging");
+    });
+    board.addEventListener("dragover", (e) => {
+      if (!dragGid) return; // a file or text from elsewhere
+      const col = e.target.closest(".column");
+      board.querySelectorAll(".column.drop").forEach((el) => { if (el !== col) el.classList.remove("drop"); });
+      if (!col) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = "move";
+      const r = B.data.find((x) => x.gid === dragGid);
+      col.classList.toggle("drop", !!r && r.section !== col.dataset.section);
+    });
+    board.addEventListener("drop", (e) => {
+      const col = e.target.closest(".column"); const gid = dragGid;
+      dragGid = null; clear();
+      if (!col || !gid) return;
+      e.preventDefault(); moveCard(gid, col.dataset.section);
+    });
+    document.addEventListener("dragend", () => { dragGid = null; clear(); });
   }
 
   // ───────────── CSV ─────────────
@@ -412,6 +483,11 @@
     $("refresh").addEventListener("click", () => B.load(true));
     $("csv").addEventListener("click", downloadCsv);
     $("board").addEventListener("click", (e) => { const c = e.target.closest(".card[data-gid]"); if (c) openDrawer(c.dataset.gid); });
+    $("board").addEventListener("keydown", (e) => {
+      const c = e.target.closest(".card[data-gid]");
+      if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDrawer(c.dataset.gid); }
+    });
+    wireDrag();
     $("dClose").addEventListener("click", closeDrawer);
     $("scrim").addEventListener("click", closeDrawer);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("drawer").hidden) closeDrawer(); });

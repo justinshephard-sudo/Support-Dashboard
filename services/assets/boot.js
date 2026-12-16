@@ -13,7 +13,7 @@
     const isBuilds = name === "builds";
     $("pageTitle").textContent = isBuilds ? "Current builds" : "New quote";
     $("pageSub").textContent = isBuilds
-      ? "Every Additional Services request, by stage. Click a card to update it."
+      ? "Every Additional Services request, by stage. Drag a card to change its stage, or click it to update it."
       : "Pick the services, send the quote email, then create the card. It lands in Quote Sent.";
     $("summary").hidden = !isBuilds;
     if (isBuilds && IS.board.stale && IS.config) IS.board.load(true);
