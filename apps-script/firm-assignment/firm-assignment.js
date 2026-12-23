@@ -57,8 +57,7 @@ var TIER_DEFAULT = { reps: {}, min: 1000 };
    The IM and CSM go into two text fields that sync with Salesforce; a ChurnZero play sets the
    roles from them (the roles themselves can't be written through the API). Partner-sourced firms
    get Kennedy for both. Names as they appear in ChurnZero. */
-// Max Castro and Rosa Flores move from Support to IM on 2027-01-01. A name with no active ChurnZero
-// user is left out of the rotation until it has one (neither has a ChurnZero user yet).
+// A name with no active ChurnZero user is left out of the rotation until it has one.
 var IM_ROSTER = ['Callie Burns', 'Admir Karamovic', 'Andy Galindo', 'Swetha Devakumar', 'Max Castro', 'Rosa Flores'];
 var CSM_ROSTER = ['Elliott Jones', 'Julio Ortiz', 'Jessie Hobbs'];   // biggest firms first
 var CSM_MIN = 400;                        // a CSM only when MRR is over this
@@ -249,6 +248,7 @@ function buildLoad_() {
   var imStat = {}, csmStat = {};
   var add = function (map, id, a, cf) {
     if (!id) return;
+    id = DUPLICATE_USERS[id] || id;
     var r = map[id] || (map[id] = blank());
     var start = String(a.StartDate || '').slice(0, 10), mrr = Number(a.TotalContractAmount) || 0;
     r.firms++;
@@ -261,15 +261,6 @@ function buildLoad_() {
     var im = cfGet_(cf, IM_FIELD), csm = cfGet_(cf, CSM_FIELD);
     add(imStat, im ? byName[nameKey_(im)] : a.UserAccountId, a, cf);
     add(csmStat, csm ? byName[nameKey_(csm)] : a.UserAccountId, a, cf);
-  });
-
-  Object.keys(DUPLICATE_USERS).forEach(function (dup) {
-    var d = reps[dup], to = DUPLICATE_USERS[dup];
-    if (!d) return;
-    var t = reps[to] || (reps[to] = { id: to, name: (users[to] && users[to].name) || d.name, am: false, firms: 0, mrr: 0, open: 0, openMrr: 0, lastStart: '' });
-    t.am = t.am || d.am; t.firms += d.firms; t.mrr += d.mrr; t.open += d.open; t.openMrr += d.openMrr;
-    if (d.lastStart > t.lastStart) t.lastStart = d.lastStart;
-    delete reps[dup];
   });
 
   // Assignments made from this page count as the rep's most recent assignment too.
