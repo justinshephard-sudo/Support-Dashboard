@@ -35,7 +35,9 @@ var CZ_BASE = 'https://lawmatics.us1app.churnzero.net/public/v1';
 var CZ_WRITE = 'https://lawmatics.us1app.churnzero.net/i';
 var LOG_SHEET_ID = '1eqPYnDmD194GREzSIlfceLWmQyaBRW18mptL_uVRKCc'; // Support Team Report 2026
 var LOG_TAB = 'Firm Assignment Log';
-var LOG_HEADERS = ['When', 'By', 'Firm', 'Firm ID', 'CZ Account', 'MRR', 'Suggested', 'Assigned', 'Took suggestion', 'Confirmed in ChurnZero', 'Note'];
+// Assigned = the IM. CSM and Owner were added for the IM/CSM split (older rows leave them blank).
+var LOG_HEADERS = ['When', 'By', 'Firm', 'Firm ID', 'CZ Account', 'MRR', 'Suggested', 'Assigned', 'Took suggestion', 'Confirmed in ChurnZero', 'Note',
+  'Suggested CSM', 'CSM', 'Owner'];
 var QUEUE_DAYS = 60;
 var OPEN_STATUSES = ['Pre-Kickoff', 'Open'];
 var MIN_START = '2025-01-01';
@@ -44,17 +46,32 @@ var PREMIUM = 'Premium Onboarding';
 var WEIGHTS = { open: 40, since: 30, book: 15, value: 15 };
 // High-MRR tier: these AMs only get firms at or above the threshold, and those
 // firms go only to them. Both are editable on the page (stored in TIER).
-// Partner firms always go to Kennedy: the closed-won opp's Lead Source starts with "Partner", or the
-// ChurnZero account's Partner Type is Affiliate.
+// Partner firms always go to Kennedy, as IM and (whatever the MRR) as CSM: the closed-won opp's Lead
+// Source starts with "Partner", the ChurnZero account's Partner Type is Affiliate, or it's an agency
+// firm or an agency's client firm (Cf.AgencyFirm / Cf.AgencyClientFirm; e.g. Matter Flow Advisors).
 var PARTNER_REP_ID = 11; // Kennedy Wickham's ChurnZero user (not the duplicate #120)
+var TIER_DEFAULT = { reps: {}, min: 1000 };
+
+/* IM/CSM split. Every new firm gets an Implementation Manager, who is the Owner; firms over CSM_MIN
+   also get a CSM. When onboarding is done the Owner moves to the CSM, or to Support if there's none
+   (by hand until the handoff form goes live with the rest of im-csm-split).
+   The IM and CSM go into two text fields that sync with Salesforce; a ChurnZero play sets the
+   roles from them (the roles themselves can't be written through the API). Partner-sourced firms
+   get Kennedy for both. Names as they appear in ChurnZero. */
+// A name with no active ChurnZero user is left out of the rotation until it has one.
+var IM_ROSTER = ['Callie Burns', 'Admir Karamovic', 'Andy Galindo', 'Swetha Devakumar', 'Max Castro', 'Rosa Flores'];
+var CSM_ROSTER = ['Elliott Jones', 'Julio Ortiz', 'Jessie Hobbs'];   // biggest firms first
+var CSM_MIN = 400;                        // a CSM only when MRR is over this
+var CSM_BANDS_DEFAULT = { top: 850, mid: 550 };   // ≈ thirds of 2026's new firms over $400
+var CSM_WEIGHTS = { fit: 50, book: 25, since: 25 };
+var IM_FIELD = 'ImplementationManager', CSM_FIELD = 'CustomerSuccessManager';
+// Prefix for this script's settings and cache keys. The im-csm-split test version uses 'SPLIT_' so trying
+// it out can't change the live page's settings.
+var SPLIT_PROP = '';
 // Duplicate ChurnZero users for the same person: their firms are folded into the real user, so a firm
 // assigned to the duplicate (e.g. Pittman Law Office → #120, Nov 2026) can't make a second "Kennedy" appear
 // in the rotation as a regular, lightly loaded rep.
 var DUPLICATE_USERS = { 120: PARTNER_REP_ID };
-// AMs who stay in the rotation even with no open onboarding yet (new to assignment, so nothing else would
-// list them). Otherwise they follow the same scoring, skip and High-MRR rules as everyone else.
-var ALWAYS_IN_ROTATION = [122, 123]; // Max Castro, Rosa Flores (ChurnZero users)
-var TIER_DEFAULT = { reps: { 7: true, 71: true }, min: 1000 }; // Elliott Jones, Julio Ortiz
 
 function authorize() {
   SpreadsheetApp.openById(LOG_SHEET_ID);
@@ -66,9 +83,15 @@ function doGet() {
   return json_({ ok: true, message: 'New Firm Assignment endpoint is live.' });
 }
 
+// Dry run (the dashboard's local test environment sends dryRun: true): ChurnZero writes and the
+// log are skipped, and the response lists what would have been written.
+var DRY = false, DRY_WRITES = [];
+
 function doPost(e) {
   var b;
   try { b = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad request' }); }
+  DRY = !!b.dryRun;
+  DRY_WRITES = [];
   try {
     var who = verify_(b.token);
     if (!who.ok) return json_(who);
@@ -76,6 +99,7 @@ function doPost(e) {
     if (b.action === 'assign') return json_(assign_(b, who.email));
     if (b.action === 'setRotation') return json_(setRotation_(b));
     if (b.action === 'setTier') return json_(setTier_(b));
+    if (b.action === 'setCsmBands') return json_(setCsmBands_(b));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) {
     return json_({ ok: false, error: String((err && err.message) || err) });
@@ -173,22 +197,22 @@ var LOAD_CACHE_SECONDS = 60;
 function load_(force) {
   var cache = CacheService.getScriptCache();
   if (!force) {
-    var hit = cache.get('load');
+    var hit = cache.get(SPLIT_PROP + 'load');
     if (hit) return JSON.parse(hit);
   }
   var out = buildLoad_();
-  try { cache.put('load', JSON.stringify(out), LOAD_CACHE_SECONDS); } catch (e) { /* over 100KB: skip caching */ }
+  try { cache.put(SPLIT_PROP + 'load', JSON.stringify(out), LOAD_CACHE_SECONDS); } catch (e) { /* over 100KB: skip caching */ }
   return out;
 }
 
-function clearLoadCache_() { CacheService.getScriptCache().remove('load'); }
+function clearLoadCache_() { CacheService.getScriptCache().remove(SPLIT_PROP + 'load'); }
 
 function buildLoad_() {
   // Only the fields we use: pulling every custom field made each 100-row page ~600 KB.
   var got = czGetMany_([
     { path: '/UserAccount', params: { $select: 'Id,FirstName,LastName,Email,IsActive' } },
     { path: '/Account', params: { $filter: 'IsActive eq true and UserAccountId ne null',
-      $select: 'Id,ExternalId,StartDate,TotalContractAmount,UserAccountId,Cf/AccountManager,Cf/OnboardingStatus' } },
+      $select: 'Id,ExternalId,StartDate,TotalContractAmount,UserAccountId,Cf/AccountManager,Cf/OnboardingStatus,Cf/' + IM_FIELD + ',Cf/' + CSM_FIELD } },
     { path: '/Account', params: {
       // A brand-new firm can reach ChurnZero before its start date does, so a blank start counts as new.
       $filter: "IsActive eq true and UserAccountId eq null and Cf/OnboardingStatus eq 'Pre-Kickoff' and (StartDate ge " + sinceIso_(QUEUE_DAYS) + ' or StartDate eq null)',
@@ -205,62 +229,51 @@ function buildLoad_() {
   var newFrom = recent.length ? recent[Math.floor(recent.length * 0.2)] : Infinity;
   queueRaw = queueRaw.filter(function (a) { return a.StartDate || firmNum_(a.ExternalId) >= newFrom; });
 
-  // Per-owner load. The rotation = owners with an AM name who have an open onboarding,
-  // plus ALWAYS_IN_ROTATION.
-  var reps = {};
-  owned.forEach(function (a) {
-    var cf = a.Cf || {}, id = a.UserAccountId;
-    var r = reps[id] || (reps[id] = { id: id, name: (users[id] && users[id].name) || cf.AccountManager || ('User ' + id),
-      am: false, firms: 0, mrr: 0, open: 0, openMrr: 0, lastStart: '' });
-    if (cf.AccountManager) r.am = true;
+  // Load per rep. IMs: the firms they're onboarding (the IM field on new firms, the owner on older
+  // ones). CSMs: the firms they own, plus new firms already handed to them in the CSM field.
+  var byName = usersByName_(users);
+  var blank = function () { return { firms: 0, mrr: 0, open: 0, openMrr: 0, lastStart: '' }; };
+  var imStat = {}, csmStat = {};
+  var add = function (map, id, a, cf) {
+    if (!id) return;
+    id = DUPLICATE_USERS[id] || id;
+    var r = map[id] || (map[id] = blank());
+    var start = String(a.StartDate || '').slice(0, 10), mrr = Number(a.TotalContractAmount) || 0;
     r.firms++;
-    r.mrr += Number(a.TotalContractAmount) || 0;
-    var start = String(a.StartDate || '').slice(0, 10);
-    if (OPEN_STATUSES.indexOf(cf.OnboardingStatus) > -1 && start >= MIN_START) {
-      r.open++;
-      r.openMrr += Number(a.TotalContractAmount) || 0;
-    }
+    r.mrr += mrr;
+    if (OPEN_STATUSES.indexOf(cf.OnboardingStatus) > -1 && start >= MIN_START) { r.open++; r.openMrr += mrr; }
     if (start > r.lastStart) r.lastStart = start;
-  });
-
-  Object.keys(DUPLICATE_USERS).forEach(function (dup) {
-    var d = reps[dup], to = DUPLICATE_USERS[dup];
-    if (!d) return;
-    var t = reps[to] || (reps[to] = { id: to, name: (users[to] && users[to].name) || d.name, am: false, firms: 0, mrr: 0, open: 0, openMrr: 0, lastStart: '' });
-    t.am = t.am || d.am; t.firms += d.firms; t.mrr += d.mrr; t.open += d.open; t.openMrr += d.openMrr;
-    if (d.lastStart > t.lastStart) t.lastStart = d.lastStart;
-    delete reps[dup];
-  });
-
-  var always = {};
-  ALWAYS_IN_ROTATION.forEach(function (id) {
-    if (!users[id] || !users[id].active) return;
-    always[id] = true;
-    if (!reps[id]) reps[id] = { id: id, name: users[id].name, am: true, firms: 0, mrr: 0, open: 0, openMrr: 0, lastStart: '' };
+  };
+  owned.forEach(function (a) {
+    var cf = a.Cf || {};
+    var im = cfGet_(cf, IM_FIELD), csm = cfGet_(cf, CSM_FIELD);
+    add(imStat, im ? byName[nameKey_(im)] : a.UserAccountId, a, cf);
+    add(csmStat, csm ? byName[nameKey_(csm)] : a.UserAccountId, a, cf);
   });
 
   // Assignments made from this page count as the rep's most recent assignment too.
   var log = readLog_(200);
   log.forEach(function (l) {
-    var r = reps[l.userId];
-    if (r && l.when.slice(0, 10) > r.lastStart) r.lastStart = l.when.slice(0, 10);
+    var day = l.when.slice(0, 10);
+    if (imStat[l.userId] && day > imStat[l.userId].lastStart) imStat[l.userId].lastStart = day;
+    if (csmStat[l.csmId] && day > csmStat[l.csmId].lastStart) csmStat[l.csmId].lastStart = day;
   });
 
   var skipped = rotationSkips_();
   var tier = tier_();
-  var rotation = Object.keys(reps).map(function (k) { return reps[k]; })
-    .filter(function (r) { return always[r.id] || (r.am && r.open > 0); })
-    .map(function (r) {
-      r.email = users[r.id] ? users[r.id].email : '';
-      r.included = !skipped[r.id];
-      r.high = !!tier.reps[r.id];
-      r.mrr = Math.round(r.mrr); r.openMrr = Math.round(r.openMrr);
-      return r;
-    })
-    .sort(function (a, b) { return a.name.localeCompare(b.name); });
+  var roster = function (names, stats, role) {
+    return names.map(function (n) {
+      var id = byName[nameKey_(n)];
+      if (!id) return null;
+      var r = stats[id] || blank();
+      return { id: id, name: users[id].name, email: users[id].email, role: role, included: !skipped[id], high: role === 'IM' && !!tier.reps[id],
+        firms: r.firms, mrr: Math.round(r.mrr), open: r.open, openMrr: Math.round(r.openMrr), lastStart: r.lastStart };
+    }).filter(Boolean);
+  };
+  var rotation = roster(IM_ROSTER, imStat, 'IM');
+  var csms = roster(CSM_ROSTER, csmStat, 'CSM');
 
-  // Agency and agency-client firms aren't assigned through this rotation.
-  var queue = queueRaw.filter(function (a) { var cf = a.Cf || {}; return !cf.AgencyFirm && !cf.AgencyClientFirm; }).map(function (a) {
+  var queue = queueRaw.map(function (a) {
     var cf = a.Cf || {};
     var ae = users[cf.OwnerId];
     return {
@@ -269,26 +282,32 @@ function buildLoad_() {
       licenses: a.LicenseCount || '', ae: ae ? ae.name : '',
       practice: [].concat(cf.PracticeArea || []).join(', '),
       type: cf.ImplementationType || '',
-      flags: [cf.Consultant && 'Consultant',
+      flags: [cf.Consultant && 'Consultant', cf.AgencyFirm === true && 'Agency', cf.AgencyClientFirm === true && 'Agency client',
         cf.PartnerType && String(cf.PartnerType)].filter(Boolean),
       notes: {
         sales: cf.SalesOnboardingNotes || '', intake: cf.IntakeProcess || '', challenges: cf.KeyChallenges || '',
         aiDemo: cf.AiDemoNotes || '',
       },
       links: { deck: cf.OnboardingDeckLink || '', docs: cf.OnboardingDocumentsFolder || '' },
-      affiliate: /affiliate/i.test(String(cf.PartnerType || '')),
-      leadSource: '', leadSourceDetail: '', partner: /affiliate/i.test(String(cf.PartnerType || '')), contacts: [], onboardingContacts: [],
+      affiliate: /affiliate/i.test(String(cf.PartnerType || '')), agency: cf.AgencyFirm === true || cf.AgencyClientFirm === true,
+      leadSource: '', leadSourceDetail: '', partner: /affiliate/i.test(String(cf.PartnerType || '')) || cf.AgencyFirm === true || cf.AgencyClientFirm === true,
+      contacts: [], onboardingContacts: [],
     };
   }).sort(function (a, b) { return (a.start || '9999') < (b.start || '9999') ? -1 : 1; });   // no start date yet = newest
 
   addQueueDetails_(queue);
-  var pr = reps[PARTNER_REP_ID];
-  var partnerRep = { id: PARTNER_REP_ID, name: (users[PARTNER_REP_ID] && users[PARTNER_REP_ID].name) || 'Kennedy Wickham',
-    open: pr ? pr.open : 0, firms: pr ? pr.firms : 0, openMrr: pr ? Math.round(pr.openMrr) : 0, lastStart: pr ? pr.lastStart : '' };
-  suggest_(queue, rotation, tier.min, partnerRep);
+  var partner = function (stats) {
+    var pr = stats[PARTNER_REP_ID];
+    return { id: PARTNER_REP_ID, name: (users[PARTNER_REP_ID] && users[PARTNER_REP_ID].name) || 'Kennedy Wickham',
+      open: pr ? pr.open : 0, firms: pr ? pr.firms : 0, openMrr: pr ? Math.round(pr.openMrr) : 0, lastStart: pr ? pr.lastStart : '' };
+  };
+  var bands = csmBands_();
+  suggest_(queue, rotation, tier.min, partner(imStat));
+  suggestCsm_(queue, csms, bands, partner(csmStat));
   var props = PropertiesService.getScriptProperties();
   return {
-    ok: true, queue: queue, reps: rotation, weights: WEIGHTS, highMin: tier.min, recent: log.slice(0, 10),
+    ok: true, queue: queue, reps: rotation, csms: csms, weights: WEIGHTS, csmWeights: CSM_WEIGHTS, highMin: tier.min,
+    csmMin: CSM_MIN, bands: bands, recent: log.slice(0, 10),
     stats: { judged: log.filter(function (l) { return l.took; }).length, took: log.filter(function (l) { return /^true$/i.test(l.took); }).length },
     canWrite: !!props.getProperty('CZ_APP_KEY'), generated: new Date().toISOString(),
   };
@@ -356,6 +375,97 @@ function suggest_(queue, reps, highMin, partnerRep) {
   });
 }
 
+/* CSM suggestion, for firms over CSM_MIN. Each CSM covers a size band, biggest firms first
+   (CSM_ROSTER order): the band's CSM gets full fit points, the next band over half. Book size
+   (fewest firms) and time since their last new firm make up the rest. Partner firms go to Kennedy. */
+function suggestCsm_(queue, csms, bands, partnerRep) {
+  var all = csms.filter(function (r) { return r.included; })
+    .map(function (r) { return { r: r, firms: r.firms, lastStart: r.lastStart, idx: CSM_ROSTER.indexOf(r.name) }; });
+  var today = new Date();
+  var days = function (d) { return d ? Math.max(0, Math.round((today - new Date(d + 'T12:00:00')) / 864e5)) : 365; };
+  queue.forEach(function (f) {
+    f.needsCsm = f.mrr > CSM_MIN || f.agency;   // agency and agency client firms get Kennedy as CSM at any MRR
+    f.csmRanking = [];
+    if (!f.needsCsm) return;
+    f.band = f.mrr >= bands.top ? 0 : f.mrr >= bands.mid ? 1 : 2;
+    var norm = function (vals, higherIsBetter) {
+      var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+      return vals.map(function (v) { return mx === mn ? 1 : (higherIsBetter ? (v - mn) / (mx - mn) : (mx - v) / (mx - mn)); });
+    };
+    var b = norm(all.map(function (s) { return s.firms; }), false);
+    var d = norm(all.map(function (s) { return days(s.lastStart); }), true);
+    var ranked = all.map(function (s, i) {
+      var fit = Math.max(0, 1 - Math.abs(s.idx - f.band) / 2);
+      var parts = { fit: Math.round(fit * CSM_WEIGHTS.fit), book: Math.round(b[i] * CSM_WEIGHTS.book), since: Math.round(d[i] * CSM_WEIGHTS.since) };
+      return { userId: s.r.id, name: s.r.name, score: parts.fit + parts.book + parts.since, parts: parts,
+        firms: s.firms, daysSince: days(s.lastStart), bandFit: s.idx === f.band };
+    }).sort(function (x, y) { return y.score - x.score || x.firms - y.firms; });
+    if (f.partner) {
+      ranked = ranked.filter(function (x) { return x.userId !== partnerRep.id; });
+      ranked.unshift({ userId: partnerRep.id, name: partnerRep.name, score: null, partnerRule: true,
+        firms: partnerRep.firms, daysSince: days(partnerRep.lastStart) });
+      partnerRep.firms++;
+    }
+    f.csmRanking = ranked;
+    var top = all.filter(function (s) { return ranked[0] && s.r.id === ranked[0].userId; })[0];
+    if (top) { top.firms++; top.lastStart = Utilities.formatDate(today, 'America/Los_Angeles', 'yyyy-MM-dd'); }
+  });
+}
+
+function csmBands_() {
+  try {
+    var b = JSON.parse(PropertiesService.getScriptProperties().getProperty(SPLIT_PROP + 'CSM_BANDS') || 'null');
+    return b && b.top > b.mid ? b : CSM_BANDS_DEFAULT;
+  } catch (e) { return CSM_BANDS_DEFAULT; }
+}
+
+function setCsmBands_(b) {
+  var top = Number(b.top), mid = Number(b.mid);
+  if (!(mid > CSM_MIN && top > mid)) throw new Error('the top band must start above the middle one, and both above $' + CSM_MIN);
+  PropertiesService.getScriptProperties().setProperty(SPLIT_PROP + 'CSM_BANDS', JSON.stringify({ top: top, mid: mid }));
+  return load_(true);
+}
+
+// Active ChurnZero users by full name (Kennedy has a duplicate user; the partner rep wins).
+// Active users by nameKey_ (and by email, since a field may hold one) → user id.
+function usersByName_(users) {
+  var by = {};
+  Object.keys(users).forEach(function (id) {
+    var u = users[id], k = nameKey_(u.name);
+    if (u.active && k && (!by[k] || Number(id) === PARTNER_REP_ID)) by[k] = Number(id);
+    if (u.active && u.email && !by[nameKey_(u.email)]) by[nameKey_(u.email)] = Number(id);
+  });
+  return by;
+}
+
+/* Rep names are compared without accents, case or extra spaces. The IM / CSM picklists come from
+   Salesforce, which spells Admir's name with an accent (Karamović); his ChurnZero user doesn't. A
+   field may also hold the rep's email (older test writes did). */
+function nameKey_(v) {
+  return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+// The active ChurnZero user a name or email refers to, or null. users: the users_() map.
+function userFor_(users, v) {
+  var id = usersByName_(users)[nameKey_(v)];
+  return id ? users[id] : null;
+}
+// A rep as the page shows it: the ChurnZero user's spelling, so one rep never splits in two.
+function repLabel_(users, v) {
+  var u = v ? userFor_(users, v) : null;
+  return u ? u.name : String(v || '').trim();
+}
+// What goes into the IM / CSM picklist for a user: Salesforce's spelling when it differs from the
+// ChurnZero user's (FIELD_SPELLING, user name → picklist value), else the user's name.
+var FIELD_SPELLING = { 'Admir Karamovic': 'Admir Karamović' };
+function fieldName_(u) { return FIELD_SPELLING[u.name] || u.name; }
+
+// ChurnZero hands custom field keys back in whatever case they were first created in.
+function cfGet_(cf, name) {
+  var want = name.toLowerCase();
+  for (var k in cf) if (k.toLowerCase() === want) return cf[k] == null ? '' : String(cf[k]).trim();
+  return '';
+}
+
 function addQueueDetails_(queue) {
   if (!queue.length) return;
   var ids = queue.map(function (f) { return 'AccountId eq ' + Number(f.czId); }).join(' or ');
@@ -380,7 +490,7 @@ function applyLeadSource_(queue, opps) {
     if (!o) return;
     f.leadSource = o.LeadSource || '';
     f.leadSourceDetail = o.LeadSourceDetail || '';
-    f.partner = f.affiliate || /^partner/i.test(f.leadSource);
+    f.partner = f.affiliate || f.agency || /^partner/i.test(f.leadSource);
   });
 }
 
@@ -425,9 +535,9 @@ function assign_(b, by) {
   if (!acct) throw new Error('account not found in ChurnZero');
   // Only firms that would show in the queue can be assigned from here.
   var qcf = acct.Cf || {};
-  if (!acct.IsActive || qcf.OnboardingStatus !== 'Pre-Kickoff' || qcf.AgencyFirm || qcf.AgencyClientFirm ||
+  if (!acct.IsActive || qcf.OnboardingStatus !== 'Pre-Kickoff' ||
       (acct.StartDate && String(acct.StartDate) < sinceIso_(QUEUE_DAYS))) {
-    throw new Error(acct.Name + ' isn’t in the new-firm queue (it must be active, Pre-Kickoff, non-agency, and new). Reload to refresh.');
+    throw new Error(acct.Name + ' isn’t in the new-firm queue (it must be active, Pre-Kickoff and new). Reload to refresh.');
   }
   if (acct.UserAccountId && acct.UserAccountId !== Number(b.userId)) {
     throw new Error(acct.Name + ' was already assigned in ChurnZero. Reload to refresh the queue.');
@@ -436,41 +546,53 @@ function assign_(b, by) {
   if (!cs.some(function (c) { return c.onboarding; })) {
     throw new Error(acct.Name + ' has no contact with “Include in Onboarding” turned on. Turn it on for at least one contact in ChurnZero, then refresh.');
   }
-  var users = users_(), rep = users[b.userId];
-  if (!rep || !rep.active) throw new Error('unknown or inactive ChurnZero user');
+  var users = users_(), im = users[b.userId], csm = b.csmId ? users[b.csmId] : null;
+  if (!im || !im.active) throw new Error('unknown or inactive ChurnZero user for the IM');
+  var mrr = Number(acct.TotalContractAmount) || 0, agency = qcf.AgencyFirm === true || qcf.AgencyClientFirm === true, needsCsm = mrr > CSM_MIN || agency;
+  if (needsCsm && (!csm || !csm.active)) throw new Error(acct.Name + (agency ? ' is an agency or agency client firm' : ' is over $' + CSM_MIN + '/mo') + ', so it needs a CSM too.');
+  if (!needsCsm) csm = null;
+  var owner = im;   // the IM owns the firm through onboarding; the handoff moves it on
+  if (acct.UserAccountId && acct.UserAccountId !== owner.id) {
+    throw new Error(acct.Name + ' was already assigned in ChurnZero. Reload to refresh the queue.');
+  }
 
   var ownerAttr = props.getProperty('CZ_OWNER_ATTR') || 'OwnerUserAccount';
   var typeAttr = props.getProperty('CZ_TYPE_ATTR') || 'ImplementationType';
-  czSet_(appKey, acct.ExternalId, ownerAttr, rep.email);
+  czSet_(appKey, acct.ExternalId, ownerAttr, owner.email);
   czSet_(appKey, acct.ExternalId, typeAttr, PREMIUM);
+  czSet_(appKey, acct.ExternalId, IM_FIELD, fieldName_(im));
+  if (csm) czSet_(appKey, acct.ExternalId, CSM_FIELD, fieldName_(csm));
 
+  if (DRY) return { ok: true, dryRun: true, wouldWrite: DRY_WRITES, confirmed: false, owner: owner.name, im: im.name, csm: csm ? csm.name : '' };
   // ChurnZero applies writes asynchronously; check back a few times.
   var confirmed = false, after = null;
   for (var i = 0; i < 4 && !confirmed; i++) {
     Utilities.sleep(2500);
-    after = czGet_('/Account', { $filter: 'Id eq ' + Number(b.czId), $select: 'Id,UserAccountId,Cf' })[0];
-    confirmed = !!after && after.UserAccountId === Number(b.userId) && (after.Cf || {}).ImplementationType === PREMIUM;
+    after = czGet_('/Account', { $filter: 'Id eq ' + Number(b.czId), $select: 'Id,UserAccountId,Cf/ImplementationType,Cf/' + IM_FIELD + ',Cf/' + CSM_FIELD })[0];
+    var cf = (after && after.Cf) || {};
+    confirmed = !!after && after.UserAccountId === owner.id && cf.ImplementationType === PREMIUM &&
+      nameKey_(cfGet_(cf, IM_FIELD)) === nameKey_(fieldName_(im)) && (!csm || nameKey_(cfGet_(cf, CSM_FIELD)) === nameKey_(fieldName_(csm)));
   }
   clearLoadCache_();
   appendLog_({
     by: by, firm: acct.Name, firmId: String((acct.Cf || {}).FirmId || acct.ExternalId), czId: acct.Id,
-    mrr: acct.TotalContractAmount, suggested: b.suggestedName || '', assigned: rep.name, userId: rep.id,
-    took: b.suggestedId ? String(Number(b.suggestedId) === Number(b.userId)) : '', confirmed: confirmed, note: b.note || '',
+    mrr: acct.TotalContractAmount, suggested: b.suggestedName || '', assigned: im.name, userId: im.id,
+    took: b.suggestedId ? String(Number(b.suggestedId) === im.id && (!csm || !b.suggestedCsmId || Number(b.suggestedCsmId) === csm.id)) : '',
+    confirmed: confirmed, note: b.note || '',
+    suggestedCsm: b.suggestedCsmName || '', csm: csm ? csm.name + ' #' + csm.id : '', owner: owner.name,
   });
-  return {
-    ok: true, confirmed: confirmed,
-    owner: after ? after.UserAccountId : null, type: after ? (after.Cf || {}).ImplementationType : null,
-  };
+  return { ok: true, confirmed: confirmed, owner: owner.name, im: im.name, csm: csm ? csm.name : '' };
 }
 
 function czSet_(appKey, externalId, name, value) {
+  if (DRY) { DRY_WRITES.push(name + ' = ' + value); return; }
   var payload = { appKey: appKey, accountExternalId: externalId, action: 'setAttribute', entity: 'account', name: name, value: value };
   var res = UrlFetchApp.fetch(CZ_WRITE, { method: 'post', payload: payload, muteHttpExceptions: true });
   if (res.getResponseCode() >= 300) { console.error('ChurnZero write ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 500)); throw new Error('ChurnZero rejected the change (HTTP ' + res.getResponseCode() + ').'); }
 }
 
 function rotationSkips_() {
-  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ROTATION_SKIP') || '{}'); } catch (e) { return {}; }
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SPLIT_PROP + 'ROTATION_SKIP') || '{}'); } catch (e) { return {}; }
 }
 
 // Rotation settings only take ChurnZero users who are active.
@@ -483,13 +605,13 @@ function setRotation_(b) {
   if (b.userId != null && !validRep_(b.userId)) throw new Error('unknown rep');
   var skip = rotationSkips_();
   if (b.included) delete skip[b.userId]; else skip[b.userId] = true;
-  PropertiesService.getScriptProperties().setProperty('ROTATION_SKIP', JSON.stringify(skip));
+  PropertiesService.getScriptProperties().setProperty(SPLIT_PROP + 'ROTATION_SKIP', JSON.stringify(skip));
   return load_(true);
 }
 
 function tier_() {
   try {
-    var t = JSON.parse(PropertiesService.getScriptProperties().getProperty('TIER') || 'null');
+    var t = JSON.parse(PropertiesService.getScriptProperties().getProperty(SPLIT_PROP + 'TIER') || 'null');
     return t && t.reps ? t : TIER_DEFAULT;
   } catch (e) { return TIER_DEFAULT; }
 }
@@ -503,7 +625,7 @@ function setTier_(b) {
     if (!(m >= 0)) throw new Error('enter a dollar amount');
     t.min = m;
   }
-  PropertiesService.getScriptProperties().setProperty('TIER', JSON.stringify(t));
+  PropertiesService.getScriptProperties().setProperty(SPLIT_PROP + 'TIER', JSON.stringify(t));
   return load_(true);
 }
 
@@ -562,6 +684,40 @@ function testAssignWrite() {
   Logger.log('RESULT owner=' + (ownerAttr || 'none worked') + ' type=' + (typeAttr || 'none worked'));
 }
 
+/* ---------- IM/CSM split check (run from the editor; read-only) ---------- */
+function checkSplitLoad() {
+  var d = buildLoad_();
+  var rep = function (r) { return r.name + (r.included ? '' : ' (out)') + ': ' + r.firms + ' firms, ' + r.open + ' open, last new firm ' + (r.lastStart || '—'); };
+  Logger.log('IMs\n  ' + d.reps.map(rep).join('\n  '));
+  Logger.log('CSMs (bands: $' + d.bands.top + '+ / $' + d.bands.mid + '+ / over $' + d.csmMin + ')\n  ' + d.csms.map(rep).join('\n  '));
+  Logger.log(d.queue.length + ' firms in the queue');
+  d.queue.forEach(function (f) {
+    var im = f.ranking && f.ranking[0], csm = f.csmRanking[0];
+    Logger.log(f.name + ' · $' + f.mrr + (f.partner ? ' · partner' : '') + ' → IM ' + (im ? im.name + ' (' + (im.partnerRule ? 'partner' : im.score) + ')' : '—') +
+      (f.needsCsm ? ', CSM ' + (csm ? csm.name + ' (' + (csm.partnerRule ? 'partner' : csm.score) + ')' : '—') : ', no CSM') + ', Owner = IM');
+  });
+}
+
+/* ---------- one-off role write test (IM/CSM split; run from the editor) ----------
+   Writing an unknown name makes ChurnZero create a new custom field, so this only uses
+   CustomerSuccessManager, which ChurnZero already recognises (it didn't create a field for
+   it). The value format is the open question: the ChurnZero user ID goes in with one rep and
+   the full name with another, so whoever shows up in the role names the format that works. */
+function testRoleWrite3() {
+  var appKey = PropertiesService.getScriptProperties().getProperty('CZ_APP_KEY');
+  if (!appKey) throw new Error('CZ_APP_KEY is not set.');
+  var acct = czGet_('/Account', { $filter: 'Id eq ' + TEST_ACCOUNT_ID, $select: 'Id,Name,ExternalId' })[0];
+  var byName = {}, users = users_();
+  Object.keys(users).forEach(function (id) { var u = users[id]; if (u.active && !byName[u.name]) byName[u.name] = u; });
+  [['Julio Ortiz', 'id'], ['Elliott Jones', 'name']].forEach(function (t) {
+    var u = byName[t[0]];
+    czSet_(appKey, acct.ExternalId, 'CustomerSuccessManager', t[1] === 'id' ? String(u.id) : u.name);
+    Logger.log(u.name + ' ← CustomerSuccessManager = ' + t[1] + ' (' + (t[1] === 'id' ? u.id : u.name) + ')');
+    Utilities.sleep(2000);
+  });
+  Logger.log('Done. In a minute, check who is in Customer Success Manager on ' + acct.Name + '.');
+}
+
 /* ---------- log ---------- */
 
 function logSheet_() {
@@ -571,6 +727,8 @@ function logSheet_() {
     sh = ss.insertSheet(LOG_TAB);
     sh.getRange(1, 1, 1, LOG_HEADERS.length).setValues([LOG_HEADERS]).setFontWeight('bold');
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < LOG_HEADERS.length) {
+    sh.getRange(1, 1, 1, LOG_HEADERS.length).setValues([LOG_HEADERS]).setFontWeight('bold');   // the split's new columns
   }
   return sh;
 }
@@ -581,6 +739,7 @@ function appendLog_(x) {
   sh.getRange(2, 1, 1, LOG_HEADERS.length).setValues([[
     Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd HH:mm'), x.by, x.firm, x.firmId, x.czId,
     x.mrr || '', x.suggested, x.assigned + ' #' + x.userId, x.took, x.confirmed ? 'yes' : 'pending', x.note,
+    x.suggestedCsm || '', x.csm || '', x.owner || '',
   ].map(dashSafe_)]);
 }
 
@@ -588,10 +747,12 @@ function readLog_(max) {
   var ss = SpreadsheetApp.openById(LOG_SHEET_ID), sh = ss.getSheetByName(LOG_TAB);
   if (!sh || sh.getLastRow() < 2) return [];
   var n = Math.min(max, sh.getLastRow() - 1);
-  return sh.getRange(2, 1, n, LOG_HEADERS.length).getDisplayValues().map(function (r) {
-    var m = /#(\d+)$/.exec(r[7]);
+  var w = Math.min(LOG_HEADERS.length, sh.getLastColumn());
+  return sh.getRange(2, 1, n, w).getDisplayValues().map(function (r) {
+    var m = /#(\d+)$/.exec(r[7]), c = /#(\d+)$/.exec(r[12] || '');
     return { when: r[0], by: r[1], firm: r[2], firmId: r[3], mrr: r[5], suggested: r[6],
-      assigned: r[7].replace(/\s*#\d+$/, ''), userId: m ? Number(m[1]) : null, took: r[8], confirmed: r[9] };
+      assigned: r[7].replace(/\s*#\d+$/, ''), userId: m ? Number(m[1]) : null, took: r[8], confirmed: r[9],
+      csm: String(r[12] || '').replace(/\s*#\d+$/, ''), csmId: c ? Number(c[1]) : null, owner: r[13] || '' };
   });
 }
 
