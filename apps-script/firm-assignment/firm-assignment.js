@@ -51,6 +51,9 @@ var PARTNER_REP_ID = 11; // Kennedy Wickham's ChurnZero user (not the duplicate 
 // assigned to the duplicate (e.g. Pittman Law Office → #120, Nov 2026) can't make a second "Kennedy" appear
 // in the rotation as a regular, lightly loaded rep.
 var DUPLICATE_USERS = { 120: PARTNER_REP_ID };
+// AMs who stay in the rotation even with no open onboarding yet (new to assignment, so nothing else would
+// list them). Otherwise they follow the same scoring, skip and High-MRR rules as everyone else.
+var ALWAYS_IN_ROTATION = [122, 123]; // Max Castro, Rosa Flores (ChurnZero users)
 var TIER_DEFAULT = { reps: { 7: true, 71: true }, min: 1000 }; // Elliott Jones, Julio Ortiz
 
 function authorize() {
@@ -202,7 +205,8 @@ function buildLoad_() {
   var newFrom = recent.length ? recent[Math.floor(recent.length * 0.2)] : Infinity;
   queueRaw = queueRaw.filter(function (a) { return a.StartDate || firmNum_(a.ExternalId) >= newFrom; });
 
-  // Per-owner load. The rotation = owners with an AM name who have an open onboarding.
+  // Per-owner load. The rotation = owners with an AM name who have an open onboarding,
+  // plus ALWAYS_IN_ROTATION.
   var reps = {};
   owned.forEach(function (a) {
     var cf = a.Cf || {}, id = a.UserAccountId;
@@ -228,6 +232,13 @@ function buildLoad_() {
     delete reps[dup];
   });
 
+  var always = {};
+  ALWAYS_IN_ROTATION.forEach(function (id) {
+    if (!users[id] || !users[id].active) return;
+    always[id] = true;
+    if (!reps[id]) reps[id] = { id: id, name: users[id].name, am: true, firms: 0, mrr: 0, open: 0, openMrr: 0, lastStart: '' };
+  });
+
   // Assignments made from this page count as the rep's most recent assignment too.
   var log = readLog_(200);
   log.forEach(function (l) {
@@ -238,7 +249,7 @@ function buildLoad_() {
   var skipped = rotationSkips_();
   var tier = tier_();
   var rotation = Object.keys(reps).map(function (k) { return reps[k]; })
-    .filter(function (r) { return r.am && r.open > 0; })
+    .filter(function (r) { return always[r.id] || (r.am && r.open > 0); })
     .map(function (r) {
       r.email = users[r.id] ? users[r.id].email : '';
       r.included = !skipped[r.id];
