@@ -39,11 +39,11 @@ function setupMerlin() {
   if (!btn) return;
   const img = btn.querySelector('img');
   const hats = [
-    { src: 'assets/merlin-holiday.webp', alt: 'Merlin in a Santa hat and sunglasses, high-fiving a boxer pup in reindeer antlers' },
+    { src: 'assets/merlin-confetti.webp', alt: 'Merlin celebrating in a shower of confetti' },
     { src: 'assets/merlin-dog.webp', alt: 'Merlin, the Lawmatics wizard, playing with a boxer pup' },
     { src: 'assets/merlin-lasso.webp', alt: 'Merlin in a cowboy hat, twirling a lasso' },
-    { src: 'assets/merlin-confetti.webp', alt: 'Merlin celebrating in a shower of confetti' },
   ];
+  if (window.NEW_YEAR_MERLIN) hats.unshift(window.NEW_YEAR_MERLIN);   // js/newyear.js, while the theme is on
   let i = 0;
   btn.addEventListener('click', () => {
     i = (i + 1) % hats.length;
