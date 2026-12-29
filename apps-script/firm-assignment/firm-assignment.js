@@ -354,8 +354,8 @@ function suggest_(queue, reps, highMin, partnerRep) {
       if (sim.indexOf(s) === -1) ranked.push({ userId: s.r.id, name: s.r.name, score: null, outside: true,
         open: s.open, daysSince: days(s), firms: s.firms, openMrr: Math.round(s.openMrr) });
     });
-    // Kennedy stays pickable at the bottom (unscored) in case a manager wants her anyway.
-    if (!f.partner && reps.some(function (r) { return r.id === partnerRep.id; })) {
+    // Kennedy is never suggested for a non-partner firm, but stays pickable at the bottom (unscored).
+    if (!f.partner) {
       ranked.push({ userId: partnerRep.id, name: partnerRep.name, score: null, partnerOnly: true,
         open: partnerRep.open, daysSince: partnerRep.lastStart ? Math.max(0, Math.round((today - new Date(partnerRep.lastStart + 'T12:00:00')) / 864e5)) : 365,
         firms: partnerRep.firms, openMrr: partnerRep.openMrr });
@@ -377,7 +377,8 @@ function suggest_(queue, reps, highMin, partnerRep) {
 
 /* CSM suggestion, for firms over CSM_MIN. Each CSM covers a size band, biggest firms first
    (CSM_ROSTER order): the band's CSM gets full fit points, the next band over half. Book size
-   (fewest firms) and time since their last new firm make up the rest. Partner firms go to Kennedy. */
+   (fewest firms) and time since their last new firm make up the rest. Partner firms go to Kennedy,
+   who can also be picked by hand on any other firm. */
 function suggestCsm_(queue, csms, bands, partnerRep) {
   var all = csms.filter(function (r) { return r.included; })
     .map(function (r) { return { r: r, firms: r.firms, lastStart: r.lastStart, idx: CSM_ROSTER.indexOf(r.name) }; });
@@ -405,6 +406,10 @@ function suggestCsm_(queue, csms, bands, partnerRep) {
       ranked.unshift({ userId: partnerRep.id, name: partnerRep.name, score: null, partnerRule: true,
         firms: partnerRep.firms, daysSince: days(partnerRep.lastStart) });
       partnerRep.firms++;
+    } else if (ranked.length) {
+      // Never suggested here, but a manager can still pick Kennedy by hand.
+      ranked.push({ userId: partnerRep.id, name: partnerRep.name, score: null, partnerOnly: true,
+        firms: partnerRep.firms, daysSince: days(partnerRep.lastStart) });
     }
     f.csmRanking = ranked;
     var top = all.filter(function (s) { return ranked[0] && s.r.id === ranked[0].userId; })[0];
