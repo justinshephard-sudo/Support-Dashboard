@@ -174,8 +174,8 @@ function userMap_(rows) {
 
 function users_() {
   var map = {};
-  czGet_('/UserAccount', { $select: 'Id,FirstName,LastName,Email,IsActive', $top: 100 }).forEach(function (u) {
-    map[u.Id] = { id: u.Id, name: (String(u.FirstName || '').trim() + ' ' + String(u.LastName || '').trim()).trim(), email: u.Email, active: u.IsActive };
+  czGet_('/UserAccount', { $select: 'Id,FirstName,LastName,Email,UserName,IsActive', $top: 100 }).forEach(function (u) {
+    map[u.Id] = { id: u.Id, name: (String(u.FirstName || '').trim() + ' ' + String(u.LastName || '').trim()).trim(), email: u.Email, username: u.UserName, active: u.IsActive };
   });
   return map;
 }
@@ -563,7 +563,7 @@ function assign_(b, by) {
 
   var ownerAttr = props.getProperty('CZ_OWNER_ATTR') || 'OwnerUserAccount';
   var typeAttr = props.getProperty('CZ_TYPE_ATTR') || 'ImplementationType';
-  czSet_(appKey, acct.ExternalId, ownerAttr, owner.email);
+  czSet_(appKey, acct.ExternalId, ownerAttr, ownerValue_(owner));
   czSet_(appKey, acct.ExternalId, typeAttr, PREMIUM);
   czSet_(appKey, acct.ExternalId, IM_FIELD, fieldName_(im));
   if (csm) czSet_(appKey, acct.ExternalId, CSM_FIELD, fieldName_(csm));
@@ -587,6 +587,16 @@ function assign_(b, by) {
     suggestedCsm: b.suggestedCsmName || '', csm: csm ? csm.name + ' #' + csm.id : '', owner: owner.name,
   });
   return { ok: true, confirmed: confirmed, owner: owner.name, im: im.name, csm: csm ? csm.name : '' };
+}
+
+// What to send ChurnZero as the owner. Normally the email, but someone with a duplicate user shares
+// their email with it and the firm can land on the duplicate, so they go by username, which is unique
+// (tested 2026-12-29 on Johnny CZ Test: "Kennedy Wickham" → #11).
+function ownerValue_(u) {
+  var hasDuplicate = Object.keys(DUPLICATE_USERS).some(function (d) { return DUPLICATE_USERS[d] === u.id; });
+  if (!hasDuplicate) return u.email;
+  if (!u.username) throw new Error(u.name + ' has a duplicate ChurnZero user and no username to tell them apart. Nothing was changed.');
+  return u.username;
 }
 
 function czSet_(appKey, externalId, name, value) {
