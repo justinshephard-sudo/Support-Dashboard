@@ -139,7 +139,7 @@ function closeOnboarding_(b, who) {
   HANDOFF_FIELDS.forEach(function (f) {
     if (f.cz && f.type !== 'contact' && clean[f.key]) czSet_(appKey, acct.ExternalId, f.cz, f.type === 'scale' ? Number(clean[f.key]) : clean[f.key]);
   });
-  if (support) czSet_(appKey, acct.ExternalId, props.getProperty('CZ_OWNER_ATTR') || 'OwnerUserAccount', support.email);
+  if (support) czSet_(appKey, acct.ExternalId, props.getProperty('CZ_OWNER_ATTR') || 'OwnerUserAccount', ownerValue_(support));   // by username for Kennedy (duplicate user)
   // Status last: ChurnZero's completion email triggers on it and uses the Owner's scheduling link,
   // so the new Owner and the answers are already sent when it fires.
   czSet_(appKey, acct.ExternalId, 'OnboardingStatus', outcome.status);

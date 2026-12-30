@@ -186,8 +186,8 @@ function userMap_(rows) {
 
 function users_() {
   var map = {};
-  czGet_('/UserAccount', { $select: 'Id,FirstName,LastName,Email,IsActive', $top: 100 }).forEach(function (u) {
-    map[u.Id] = { id: u.Id, name: (String(u.FirstName || '').trim() + ' ' + String(u.LastName || '').trim()).trim(), email: u.Email, active: u.IsActive };
+  czGet_('/UserAccount', { $select: 'Id,FirstName,LastName,Email,UserName,IsActive', $top: 100 }).forEach(function (u) {
+    map[u.Id] = { id: u.Id, name: (String(u.FirstName || '').trim() + ' ' + String(u.LastName || '').trim()).trim(), email: u.Email, username: u.UserName, active: u.IsActive };
   });
   return map;
 }
@@ -366,8 +366,8 @@ function suggest_(queue, reps, highMin, partnerRep) {
       if (sim.indexOf(s) === -1) ranked.push({ userId: s.r.id, name: s.r.name, score: null, outside: true,
         open: s.open, daysSince: days(s), firms: s.firms, openMrr: Math.round(s.openMrr) });
     });
-    // Kennedy stays pickable at the bottom (unscored) in case a manager wants her anyway.
-    if (!f.partner && reps.some(function (r) { return r.id === partnerRep.id; })) {
+    // Kennedy is never suggested for a non-partner firm, but stays pickable at the bottom (unscored).
+    if (!f.partner) {
       ranked.push({ userId: partnerRep.id, name: partnerRep.name, score: null, partnerOnly: true,
         open: partnerRep.open, daysSince: partnerRep.lastStart ? Math.max(0, Math.round((today - new Date(partnerRep.lastStart + 'T12:00:00')) / 864e5)) : 365,
         firms: partnerRep.firms, openMrr: partnerRep.openMrr });
@@ -389,7 +389,8 @@ function suggest_(queue, reps, highMin, partnerRep) {
 
 /* CSM suggestion, for firms over CSM_MIN. Each CSM covers a size band, biggest firms first
    (CSM_ROSTER order): the band's CSM gets full fit points, the next band over half. Book size
-   (fewest firms) and time since their last new firm make up the rest. Partner firms go to Kennedy. */
+   (fewest firms) and time since their last new firm make up the rest. Partner firms go to Kennedy,
+   who can also be picked by hand on any other firm. */
 function suggestCsm_(queue, csms, bands, partnerRep) {
   var all = csms.filter(function (r) { return r.included; })
     .map(function (r) { return { r: r, firms: r.firms, lastStart: r.lastStart, idx: CSM_ROSTER.indexOf(r.name) }; });
@@ -417,6 +418,10 @@ function suggestCsm_(queue, csms, bands, partnerRep) {
       ranked.unshift({ userId: partnerRep.id, name: partnerRep.name, score: null, partnerRule: true,
         firms: partnerRep.firms, daysSince: days(partnerRep.lastStart) });
       partnerRep.firms++;
+    } else if (ranked.length) {
+      // Never suggested here, but a manager can still pick Kennedy by hand.
+      ranked.push({ userId: partnerRep.id, name: partnerRep.name, score: null, partnerOnly: true,
+        firms: partnerRep.firms, daysSince: days(partnerRep.lastStart) });
     }
     f.csmRanking = ranked;
     var top = all.filter(function (s) { return ranked[0] && s.r.id === ranked[0].userId; })[0];
@@ -570,7 +575,7 @@ function assign_(b, by) {
 
   var ownerAttr = props.getProperty('CZ_OWNER_ATTR') || 'OwnerUserAccount';
   var typeAttr = props.getProperty('CZ_TYPE_ATTR') || 'ImplementationType';
-  czSet_(appKey, acct.ExternalId, ownerAttr, owner.email);
+  czSet_(appKey, acct.ExternalId, ownerAttr, ownerValue_(owner));
   czSet_(appKey, acct.ExternalId, typeAttr, PREMIUM);
   czSet_(appKey, acct.ExternalId, IM_FIELD, fieldName_(im));
   if (csm) czSet_(appKey, acct.ExternalId, CSM_FIELD, fieldName_(csm));
@@ -594,6 +599,16 @@ function assign_(b, by) {
     suggestedCsm: b.suggestedCsmName || '', csm: csm ? csm.name + ' #' + csm.id : '', owner: owner.name,
   });
   return { ok: true, confirmed: confirmed, owner: owner.name, im: im.name, csm: csm ? csm.name : '' };
+}
+
+// What to send ChurnZero as the owner. Normally the email, but someone with a duplicate user shares
+// their email with it and the firm can land on the duplicate, so they go by username, which is unique
+// (tested 2026-12-29 on Johnny CZ Test: "Kennedy Wickham" → #11).
+function ownerValue_(u) {
+  var hasDuplicate = Object.keys(DUPLICATE_USERS).some(function (d) { return DUPLICATE_USERS[d] === u.id; });
+  if (!hasDuplicate) return u.email;
+  if (!u.username) throw new Error(u.name + ' has a duplicate ChurnZero user and no username to tell them apart. Nothing was changed.');
+  return u.username;
 }
 
 function czSet_(appKey, externalId, name, value) {
